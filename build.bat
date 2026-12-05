@@ -178,8 +178,8 @@ if errorlevel 1 (
 if not exist "%DEST%" mkdir "%DEST%"
 
 REM Only the exe is taken out of the staging folder: publishing straight into dist would leave
-REM the intermediate build output lying next to it. Nothing is deleted here, so a
-REM "build.bat portable" keeps the setup a full build produced.
+REM the intermediate build output lying next to it. Only the stale checksum file is deleted
+REM here, so a "build.bat portable" keeps the setup a full build produced.
 REM Every copy is checked: a silent failure would leave dist empty while "all" marched on and
 REM packed a stale installer.
 copy /y "%STAGE%\%EXE%" "%DEST%" >nul
@@ -188,6 +188,10 @@ if not exist "%DEST%\%EXE%" goto :copyfailed
 
 REM Symbols are not part of the download, and an older build may have left a copy behind.
 del /q "%DEST%\%PDB%" >nul 2>nul
+REM The checksum file an earlier full build wrote no longer matches the exe just copied. The
+REM full build writes a new one at its end; "build.bat portable" leaves none rather than a
+REM wrong one.
+del /q "%DEST%\SHA256SUMS.txt" >nul 2>nul
 
 powershell -NoProfile -ExecutionPolicy Bypass -File "%ROOT%tools\make-shortcuts.ps1" -Directory "%DEST%" -ExeName "%EXE%"
 if errorlevel 1 goto :copyfailed
@@ -281,7 +285,7 @@ REM Builds the x64 exe, then packs the setup around it.
 :installer
 REM Emptied first, so what is left afterwards is exactly this build and nothing from an older
 REM one. Safe here because every artifact is rebuilt below - "build.bat portable" deletes
-REM nothing, which is what stopped it from removing the setup.
+REM only the checksum file, which is what stopped it from removing the setup.
 call :wipe "%ROOT%dist"
 if errorlevel 1 goto :installerfailed
 
