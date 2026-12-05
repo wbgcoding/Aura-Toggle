@@ -209,6 +209,25 @@ if ($projectVersion -ne $setupVersion) { Add-Finding "installer\aura.iss" "AppVe
 if ($projectVersion -ne $changelogVersion) { Add-Finding "CHANGELOG.md" "newest entry is $changelogVersion, the project builds $projectVersion" }
 
 # --------------------------------------------------------------------------------------------
+Write-Section "Installer and build"
+
+# A portable copy uses the same autostart value name. uninsdeletevalue would delete it on
+# uninstall whatever it names; the [Code] uninstall step removes it only while it starts the
+# installed exe.
+$iss = Get-Content (Join-Path $root "installer\aura.iss") -Raw
+foreach ($entry in [regex]::Matches($iss, '(?m)^Root: HKCU;(?:[^\r\n]*\\\r?\n)*[^\r\n]*')) {
+    if ($entry.Value -match 'ValueName: "AuraToggle"' -and $entry.Value -match 'uninsdeletevalue') {
+        Add-Finding "installer\aura.iss" "autostart [Registry] entry carries uninsdeletevalue: $(($entry.Value -split "`n")[0].Trim())"
+    }
+}
+# A portable build replaces the exe, so the checksum file of the last full build is stale.
+$bat = Get-Content (Join-Path $root "build.bat") -Raw
+$publish = [regex]::Match($bat, '(?ms)^:publish\b.*?^exit /b 0').Value
+if ($publish -notmatch 'del /q "%DEST%\\SHA256SUMS\.txt"') {
+    Add-Finding "build.bat" ":publish does not delete the stale SHA256SUMS.txt"
+}
+
+# --------------------------------------------------------------------------------------------
 Write-Section "Leftovers and private traces"
 
 # Everything the repository publishes, so a new tracked file is covered without editing a list.

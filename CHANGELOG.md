@@ -4,6 +4,13 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.7.4] - unreleased
+
+### Fixed
+
+- Uninstalling keeps the autostart entry of a portable copy, also on an install that was ticked to start with Windows or upgraded from an earlier setup
+- A portable build no longer leaves the checksum file of an earlier full build next to the new exe
+
 ## [1.7.3] - 2026-11-25
 
 ### Added

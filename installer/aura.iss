@@ -254,12 +254,15 @@ Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExe}"; Tasks: desktopico
 ; case (elevating as yourself, same HKCU). If the setup was instead elevated with a *different*
 ; administrator's credentials, HKCU here is that admin's hive, not the one the app actually runs
 ; under - the [Run] entry below repeats the same write as the original user to cover that case too.
+; No uninsdeletevalue on either entry: a portable copy uses the same value name, and by the time
+; of the uninstall it may own the entry. CurUninstallStepChanged removes both only while the entry
+; still starts this install.
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; \
-    ValueName: "AuraToggle"; ValueData: """{app}\{#AppExe}"" -autostart"; Flags: uninsdeletevalue; Tasks: autostart
+    ValueName: "AuraToggle"; ValueData: """{app}\{#AppExe}"" -autostart"; Tasks: autostart
 ; A "disabled" mark Task Manager once left for this value would keep Windows from starting it
 ; although the box above was ticked, so it goes along with the write.
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run"; ValueType: none; \
-    ValueName: "AuraToggle"; Flags: deletevalue uninsdeletevalue; Tasks: autostart
+    ValueName: "AuraToggle"; Flags: deletevalue; Tasks: autostart
 
 [Run]
 ; runasoriginaluser: without it the app inherits the installer's elevation and writes its
@@ -863,6 +866,44 @@ begin
   end;
 end;
 
+{ Setups up to 1.7.3 marked the autostart entry and its StartupApproved mark uninsdeletevalue,
+  and an upgrade appends to the existing uninstall log instead of replacing it, so an install
+  that went through one of them still deletes both whatever they name. A Run entry that starts
+  a portable copy is noted before the log runs and written back afterwards. }
+var
+  ForeignRun: String;
+  ForeignApproved: AnsiString;
+  HadForeignApproved: Boolean;
+
+const
+  ApprovedKey = 'Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run';
+
+procedure NoteForeignAutoStart;
+var
+  Current: String;
+begin
+  ForeignRun := '';
+  HadForeignApproved := False;
+  if RegQueryStringValue(HKEY_CURRENT_USER, RunKey, 'AuraToggle', Current) and
+     (Pos(Lowercase(ExpandConstant('{app}\')), Lowercase(Current)) = 0) then
+  begin
+    ForeignRun := Current;
+    HadForeignApproved := RegQueryBinaryValue(HKEY_CURRENT_USER, ApprovedKey,
+      'AuraToggle', ForeignApproved);
+  end;
+end;
+
+procedure RestoreForeignAutoStart;
+begin
+  if ForeignRun = '' then
+    Exit;
+  if not RegValueExists(HKEY_CURRENT_USER, RunKey, 'AuraToggle') then
+    RegWriteStringValue(HKEY_CURRENT_USER, RunKey, 'AuraToggle', ForeignRun);
+  if HadForeignApproved and
+     not RegValueExists(HKEY_CURRENT_USER, ApprovedKey, 'AuraToggle') then
+    RegWriteBinaryValue(HKEY_CURRENT_USER, ApprovedKey, 'AuraToggle', ForeignApproved);
+end;
+
 { User data lives outside the install folder and is kept unless the user opts out. }
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 var
@@ -871,17 +912,27 @@ var
   ResultCode: Integer;
   RunValue: String;
 begin
+  if CurUninstallStep = usUninstall then
+    NoteForeignAutoStart;
+
   if CurUninstallStep = usPostUninstall then
   begin
-    { The Run entry is only removed by uninsdeletevalue when the install-time task was ticked.
-      Autostart switched on later from the gear writes the same value name, so it is cleared
-      here whenever it starts this install - otherwise an entry pointing at a deleted exe is
-      left behind. One that names a portable copy elsewhere (same value name) is left alone. }
+    RestoreForeignAutoStart;
+
+    { The Run entry is written by the install-time task or later from the gear, and a portable
+      copy elsewhere uses the same value name. It is cleared here only while it starts this
+      install - otherwise an entry pointing at a deleted exe is left behind - and one that names
+      a portable copy is left alone. Its StartupApproved mark belongs to the same value name, so
+      it goes and stays with it. }
     if RegQueryStringValue(HKEY_CURRENT_USER,
       'Software\Microsoft\Windows\CurrentVersion\Run', 'AuraToggle', RunValue) and
        (Pos(Lowercase(ExpandConstant('{app}\')), Lowercase(RunValue)) > 0) then
+    begin
       RegDeleteValue(HKEY_CURRENT_USER,
         'Software\Microsoft\Windows\CurrentVersion\Run', 'AuraToggle');
+      RegDeleteValue(HKEY_CURRENT_USER,
+        'Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run', 'AuraToggle');
+    end;
 
     { Same blind spot as the [Run] reg.exe entry at install time: if this uninstaller is
       elevated as a *different* administrator account than the one that actually used the app,
@@ -897,7 +948,9 @@ begin
       ExecAsOriginalUser(ExpandConstant('{cmd}'),
         '/c reg query "HKCU\Software\Microsoft\Windows\CurrentVersion\Run" /v AuraToggle' +
         ' | findstr /i /c:"' + ExpandConstant('{app}\{#AppExe}') + '" >nul' +
-        ' && reg delete "HKCU\Software\Microsoft\Windows\CurrentVersion\Run" /v AuraToggle /f',
+        ' && (reg delete "HKCU\Software\Microsoft\Windows\CurrentVersion\Run" /v AuraToggle /f' +
+        ' & reg delete "HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run"' +
+        ' /v AuraToggle /f >nul 2>nul)',
         '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
     except
     end;
