@@ -509,6 +509,7 @@ end;
   --------------------------------------------------------------------------------------------- }
 const
   RunKey = 'Software\Microsoft\Windows\CurrentVersion\Run';
+  ApprovedKey = 'Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run';
 
 { Writes the autostart entry, in this hive and in the original user's. }
 procedure WriteRunValue(const Wanted: String);
@@ -621,12 +622,15 @@ var
   Uninstaller: String;
   Current: String;
   Foreign: String;
+  ForeignApproved: AnsiString;
+  HadForeignApproved: Boolean;
   OtherVersion: String;
   Packed: Int64;
   Waited: Integer;
 begin
   Result := True;
   Foreign := '';
+  HadForeignApproved := False;
   if not OtherInstall(Root, Dir, Uninstaller) then
     Exit;
   if not RegQueryStringValue(Root, UninstallKey, 'DisplayVersion', OtherVersion) then
@@ -643,7 +647,11 @@ begin
            (Pos(Lowercase(AddBackslash(Dir)), Lowercase(Current)) > 0) then
           RestoreAutoStart := True
         else if Current <> '' then
+        begin
           Foreign := Current;
+          HadForeignApproved := RegQueryBinaryValue(HKEY_CURRENT_USER, ApprovedKey,
+            'AuraToggle', ForeignApproved);
+        end;
 
         if not UninstallOther(Root, Uninstaller) then
         begin
@@ -652,20 +660,28 @@ begin
           Exit;
         end;
 
-        { Uninstallers up to 1.5.0 delete the entry whatever it names, so one that started a
-          portable copy is written back as it was. They do it in their very last step, after
-          the key and their own exe are gone, so the delete is waited for first. }
+        { Uninstallers up to 1.7.3 can delete the entry whatever it names, so one that started
+          a portable copy is written back as it was, with its StartupApproved mark. Up to 1.5.0
+          they do it in their very last step, after the key and their own exe are gone, so the
+          delete is waited for first; from 1.6.0 on it comes from uninsdeletevalue in their log
+          and is done by then. }
         if (Foreign <> '') and StrToVersion(OtherVersion, Packed) and
-           (ComparePackedVersion(Packed, PackVersionComponents(1, 6, 0, 0)) < 0) then
+           (ComparePackedVersion(Packed, PackVersionComponents(1, 7, 4, 0)) < 0) then
         begin
-          Waited := 0;
-          while RegValueExists(HKEY_CURRENT_USER, RunKey, 'AuraToggle') and (Waited < 15000) do
+          if ComparePackedVersion(Packed, PackVersionComponents(1, 6, 0, 0)) < 0 then
           begin
-            Sleep(250);
-            Waited := Waited + 250;
+            Waited := 0;
+            while RegValueExists(HKEY_CURRENT_USER, RunKey, 'AuraToggle') and (Waited < 15000) do
+            begin
+              Sleep(250);
+              Waited := Waited + 250;
+            end;
           end;
           if not RegValueExists(HKEY_CURRENT_USER, RunKey, 'AuraToggle') then
             WriteRunValue(Foreign);
+          if HadForeignApproved and
+             not RegValueExists(HKEY_CURRENT_USER, ApprovedKey, 'AuraToggle') then
+            RegWriteBinaryValue(HKEY_CURRENT_USER, ApprovedKey, 'AuraToggle', ForeignApproved);
         end;
       end;
   end;
@@ -874,9 +890,6 @@ var
   ForeignRun: String;
   ForeignApproved: AnsiString;
   HadForeignApproved: Boolean;
-
-const
-  ApprovedKey = 'Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run';
 
 procedure NoteForeignAutoStart;
 var

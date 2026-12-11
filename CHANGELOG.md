@@ -9,6 +9,7 @@ All notable changes to this project are documented here. The format follows
 ### Fixed
 
 - Uninstalling keeps the autostart entry of a portable copy, also on an install that was ticked to start with Windows or upgraded from an earlier setup
+- Replacing an install in another folder keeps a portable copy's autostart entry and its Task Manager state, also when that install came from setup 1.6.0 to 1.7.3
 - A portable build no longer leaves the checksum file of an earlier full build next to the new exe
 
 ## [1.7.3] - 2026-11-25
