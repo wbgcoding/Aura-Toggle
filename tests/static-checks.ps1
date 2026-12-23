@@ -190,7 +190,8 @@ Write-Section "Fixed pixel sizes"
 # a line marked "unscaled:" says in its own words why it stays raw.
 foreach ($line in $sources) {
     if ($line.Text -match "Scaled\(" -or $line.Text -match "DesignSize" -or $line.Text -match "unscaled:") { continue }
-    if ($line.Text -match "new (Padding|Size)\(\s*[2-9]\d*" -or $line.Text -match "\.(Width|Height)\s*=\s*[2-9]\d*") {
+    if ($line.Text -match "new (Padding|Size)\(([^()]*,)?\s*([2-9]|[1-9]\d+)\b" -or
+        $line.Text -match "\.(Width|Height)\s*=\s*([2-9]|[1-9]\d+)\b") {
         Add-Finding "$($line.File):$($line.Number)" "fixed pixel size without Scaled(): $($line.Text.Trim())"
     }
 }
@@ -238,7 +239,7 @@ Write-Section "Leftovers and private traces"
 # Outside a git checkout (a source zip) the known folders are scanned instead.
 $tracked = @(git -C $root ls-files 2>$null)
 $textFiles = if ($LASTEXITCODE -eq 0 -and $tracked.Count -gt 0) {
-    $tracked | Where-Object { $_ -match "\.(cs|resx|ps1|py|iss|isl|bat|md|txt|yml|yaml|csproj)$" } |
+    $tracked | Where-Object { $_ -match "\.(cs|resx|ps1|py|iss|isl|bat|md|txt|yml|yaml|csproj|json|manifest)$|(^|/)LICENSE$" } |
         ForEach-Object { Join-Path $root $_ }
 } else { @(
     $csharp

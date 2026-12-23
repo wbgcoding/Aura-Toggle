@@ -472,7 +472,7 @@ Test-Case "no temporary files are left behind" {
     Assert-Equal 0 $leftovers.Count "leftover .tmp files"
 }
 
-Test-Case "a custom preset naming a missing controller does not claim success" {
+Test-Case "-on with nothing to switch reports it and logs the error" {
     Set-Content -Path $presets -Encoding utf8 -Value `
         '[{"name":"Ghost","entries":[{"deviceKey":"nope","channel":0,"label":"x","mode":1,"red":1,"green":2,"blue":3}]}]'
     Set-Content -Path $state -Encoding utf8 `
@@ -503,9 +503,9 @@ Test-Case -NeedsController "brightness survives an off/on round trip" {
 
 Write-Host "State"
 
-Test-Case "switching off keeps the stored effect" {
+Test-Case -NeedsController "switching off keeps the stored effect" {
     $before = (Get-Content $state -Raw | ConvertFrom-Json).mode
-    [void](Invoke-Aura @("-off"))
+    Assert-Equal 0 (Invoke-Aura @("-off")).ExitCode "exit code"
     Assert-Equal $before ((Get-Content $state -Raw | ConvertFrom-Json).mode) "effect mode"
 }
 
@@ -677,6 +677,9 @@ Test-Case "-custom with a number past the end of the list exits 2" {
 Test-Case "-custom rejects -device, since a preset names its own channels" {
     # Regression: -device/-channel used to be extracted before the command was even looked at, so
     # this silently applied the preset board-wide and exited 0 as if -device had done something.
+    # The preset has to exist, or the unknown name alone would explain the exit code.
+    Set-Content -Path $presets -Encoding utf8 -Value `
+        '[{"name":"CliPreset","entries":[{"deviceKey":"nope","channel":0,"label":"x","mode":1,"red":1,"green":2,"blue":3}]}]'
     Assert-Equal 2 (Invoke-Aura @("-custom", "CliPreset", "-device", "1")).ExitCode "exit code"
 }
 
@@ -915,6 +918,7 @@ foreach ($surface in @(@{ Name = "settings"; Padding = "28,24" }, @{ Name = "edi
             if (-not (Test-Path $report)) { throw "no report was written" }
 
             $last = (Get-Content $report -Raw) -split "--- " | Select-Object -Last 1
+            if ($last -match "OVERLAP") { throw "controls overlap:`n$last" }
             if ($last -notmatch "dpi\s+192") { throw "the popup never reached 192 dpi:`n$last" }
             if ($last -notmatch "padding\s+$($surface.Padding)") {
                 throw "padding did not follow the scale (expected $($surface.Padding)):`n$last"
@@ -1141,7 +1145,7 @@ Test-Case "the settings panel sits a few px inside the window edge and covers th
         }
 
         foreach ($block in $blocks) {
-            if ($block -match "CLIPPED|OVERFLOW") { throw "panel drifted from the window edge:`n$block" }
+            if ($block -match "CLIPPED|OVERFLOW|COVERS") { throw "panel drifted from the window edge:`n$block" }
             if ($block -notmatch "panel\.Right - window\.Right\s+(-?\d+)\s+\(expected (-?\d+)\)") {
                 throw "no panel.Right - window.Right line in:`n$block"
             }
@@ -1248,6 +1252,8 @@ Test-Case "every effect animates evenly and a click flips the button at once" {
     # One late wake-up in twenty seconds is the scheduler of a busy machine; a drift against the
     # screen showed as one every few seconds.
     if ($rainbow -notmatch "gaps over 25 ms ([01])\b") { throw "hitches in the rainbow: $rainbow" }
+    # An animation that stops for good leaves no gap behind, only too few frames.
+    if ($rainbow -notmatch "frames (\d+)" -or [int]$Matches[1] -lt 1000) { throw "too few frames in the rainbow: $rainbow" }
     $cover = $lines | Where-Object { $_ -like "cover*" }
     if ($cover -notlike "*PASS") { throw "cover: $cover" }
     $click = $lines | Where-Object { $_ -like "click*" }
