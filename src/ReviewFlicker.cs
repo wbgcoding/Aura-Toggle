@@ -14,9 +14,12 @@ internal static partial class Program
     /// switches one after the other, half a second apart, for a recording of the VM's screen: between
     /// two flips the panel may only ever show the picture from before or the one from after.
     /// "flicker editor" does the same with the preset editor, whose rows come and go with the effect.
+    /// "flicker brightness" moves the main window's slider while every switch takes 400 ms, as on a
+    /// board with several channels.
     /// </summary>
-    private static int ReviewFlicker(bool presetEditor)
+    private static int ReviewFlicker(string what)
     {
+        bool presetEditor = what == "editor";
         ApplicationConfiguration.Initialize();
         ToggleForm.ReviewDevices = ReviewControllers();
 
@@ -47,6 +50,18 @@ internal static partial class Program
             form.TopMost = true;
             form.Location = Point.Empty;
             await Task.Delay(1500);
+            if (what == "brightness")
+            {
+                await Task.Delay(1500);
+                for (int i = 0; i < 8; i++)
+                {
+                    form.StepBrightnessForReview();
+                    await Task.Delay(1200);
+                }
+
+                return;
+            }
+
             form.OpenSettingsForReview();
             await Task.Delay(1500);
 

@@ -311,6 +311,8 @@ internal sealed partial class ToggleForm : Form
             // most-used channel can carry its own, different from the board-wide value).
             if (!_settingBrightnessFromRender)
             {
+                (string? deviceKey, int channel) = Target;
+                _chosenBrightness = ((byte)_brightness.Value, deviceKey, channel);
                 PreviewBrightness();
             }
         };
@@ -515,7 +517,7 @@ internal sealed partial class ToggleForm : Form
         // the new preset while every record still describes the old one. Queued rather than
         // dropped when busy: a Save that lands while the last live preview is still running would
         // otherwise write the preset and never apply it.
-        editor.Saved += (_, saved) => _ = Run(() => Program.ApplyCustomPreset(saved), queue: true);
+        editor.Saved += (_, saved) => _ = Run(() => Program.ApplyCustomPreset(saved), queue: true, quiet: true);
         editor.Deleted += (_, name) => ClearActiveCustomPreset(name);
 
         editor.FormClosed += (_, _) => editor.Dispose();
@@ -1272,6 +1274,10 @@ internal sealed partial class ToggleForm : Form
     /// from an actual knob drag.</summary>
     private bool _settingBrightnessFromRender;
 
+    /// <summary>The value the user last moved the slider to and what the selector pointed at then:
+    /// the commit follows a moment later, and by then either can have changed.</summary>
+    private (byte Percent, string? DeviceKey, int Channel) _chosenBrightness;
+
     private void OnToggleClick(object? sender, EventArgs e)
     {
         // Switches whatever the button is showing, which for a single channel is that channel
@@ -1353,7 +1359,7 @@ internal sealed partial class ToggleForm : Form
             // A custom preset names its own channels, so the selector does not apply to it.
             if (FindCustomPreset(text) is CustomPreset preset)
             {
-                _ = Run(() => Program.ApplyCustomPreset(preset));
+                _ = Run(() => Program.ApplyCustomPreset(preset), quiet: true);
             }
 
             return;
@@ -1361,7 +1367,7 @@ internal sealed partial class ToggleForm : Form
 
         if (AuraPresets.Find(key) is AuraPreset built)
         {
-            _ = Run(() => Program.ApplyPreset(built, colour, deviceKey, channel));
+            _ = Run(() => Program.ApplyPreset(built, colour, deviceKey, channel), quiet: true);
         }
     }
 
@@ -1373,7 +1379,7 @@ internal sealed partial class ToggleForm : Form
             (string? deviceKey, int channel) = Target;
             // Queued: a second release while the first is still on the controller is a colour the
             // user picked, and dropping it leaves the chip showing one the board is not.
-            _ = Run(() => Program.ApplyPreset(preset, colour, deviceKey, channel), queue: true);
+            _ = Run(() => Program.ApplyPreset(preset, colour, deviceKey, channel), queue: true, quiet: true);
         }
     }
 
@@ -1409,9 +1415,8 @@ internal sealed partial class ToggleForm : Form
     /// </summary>
     private void OnBrightnessCommitted(object? sender, EventArgs e)
     {
-        var percent = (byte)_brightness.Value;
-        (string? deviceKey, int channel) = Target;
-        _ = Run(() => Program.SetBrightness(percent, deviceKey, channel));
+        (byte percent, string? deviceKey, int channel) = _chosenBrightness;
+        _ = Run(() => Program.SetBrightness(percent, deviceKey, channel), quiet: true);
     }
 
     /// <summary>
@@ -1945,7 +1950,7 @@ internal sealed partial class ToggleForm : Form
         // blunt "make it dark" switch, not a stand-in for the channel selector.
         if (HotKey.IsHotKeyMessage(m.Msg, m.WParam) && !IsDisposed)
         {
-            _ = Run(() => Program.Switch(!BoardIsOn()));
+            _ = Run(() => Program.Switch(!BoardIsOn()), quiet: true);
         }
 
         // The window is being dragged or resized by hand. Repositioning it while it is still
@@ -2139,6 +2144,9 @@ internal sealed partial class ToggleForm : Form
         }
     }
 
+    /// <summary>The queued requests waiting in <see cref="Run"/>, oldest first.</summary>
+    private readonly Queue<object> _waitingRuns = new();
+
     /// <summary>
     /// Runs one switching action on a worker thread. Talking to the controller takes a moment,
     /// and doing it here instead of on the UI thread keeps the window painting and responsive.
@@ -2175,10 +2183,15 @@ internal sealed partial class ToggleForm : Form
                 return;
             }
 
-            while (_busy && !IsDisposed)
+            // In the order they came: two colours picked in a row must not end on the first one.
+            var turn = new object();
+            _waitingRuns.Enqueue(turn);
+            while ((_busy || _waitingRuns.Peek() != turn) && !IsDisposed)
             {
                 await Task.Delay(50);
             }
+
+            _waitingRuns.TryDequeue(out _);
 
             if (IsDisposed)
             {
@@ -2191,6 +2204,9 @@ internal sealed partial class ToggleForm : Form
         {
             // Kept, so closing the window mid-switch can wait it out rather than leave the
             // controller half written and state.json describing the other half.
+#if REVIEW
+            action = ReviewSwitch ?? action;
+#endif
             _runTask = Task.Run(action);
             _state = await _runTask;
         }
@@ -2221,8 +2237,14 @@ internal sealed partial class ToggleForm : Form
             _switchingTo = null;
             if (!IsDisposed)
             {
+                // With a newer request waiting, its result is what the controls already show;
+                // painting this one in between would jump them back for a moment.
+                bool newer = _afterQuiet != null || _waitingRuns.Count > 0;
                 SetBusy(false);
-                Render();
+                if (!newer)
+                {
+                    Render();
+                }
             }
         }
     }
@@ -2485,9 +2507,18 @@ internal sealed partial class ToggleForm : Form
         // to show, and a stored value is not worth a control that looks live but does nothing.
         bool showBrightness = on && (AuraPresets.ByMode(_paintedMode)?.UsesColour ?? false);
 
-        _settingBrightnessFromRender = true;
-        _brightness.Value = brightness;
-        _settingBrightnessFromRender = false;
+        // A knob the user is holding stays where it is, and so does what the button previews.
+        if (_brightness.Adjusting && (_chosenBrightness.DeviceKey, _chosenBrightness.Channel) == Target)
+        {
+            PreviewBrightness();
+        }
+        else
+        {
+            _settingBrightnessFromRender = true;
+            _brightness.Value = brightness;
+            _settingBrightnessFromRender = false;
+        }
+
         ShowBrightnessValue();
         _brightnessRow.Visible = showBrightness;
 

@@ -34,7 +34,7 @@ internal sealed partial class ToggleForm
         // The whole board, never the selector's target: this entry sits next to a label that
         // reads the board state, and there is no channel selector in the notification area to
         // make a per-channel switch mean anything. Same reasoning as the hotkey.
-        _trayLighting.Click += (_, _) => _ = Run(() => Program.Switch(!BoardIsOn()));
+        _trayLighting.Click += (_, _) => _ = Run(() => Program.Switch(!BoardIsOn()), quiet: true);
         menu.Items.Add(_trayLighting);
 
         _trayEffects.Text = Strings.TrayEffects;
@@ -79,7 +79,7 @@ internal sealed partial class ToggleForm
                 return;
             }
 
-            _ = Run(() => Program.Switch(!BoardIsOn()));
+            _ = Run(() => Program.Switch(!BoardIsOn()), quiet: true);
         };
 
         _tray.MouseClick += (_, e) =>

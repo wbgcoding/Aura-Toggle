@@ -11,6 +11,20 @@ internal sealed partial class ToggleForm
     /// <summary>The big button, for <c>-review perf</c> to drive and time.</summary>
     internal EffectButton ToggleForReview => _toggle;
 
+    /// <summary>Stands in for the controller while set: what a switch does and how long it takes.</summary>
+    private static Func<AuraState>? ReviewSwitch { get; set; }
+
+    /// <summary>One key press on the brightness slider, with a switch that takes 400 ms.</summary>
+    internal void StepBrightnessForReview()
+    {
+        ReviewSwitch = () =>
+        {
+            System.Threading.Thread.Sleep(400);
+            return _state with { Brightness = (byte)_brightness.Value };
+        };
+        _brightness.PressKeyForReview(System.Windows.Forms.Keys.Left);
+    }
+
     /// <summary>What the occlusion check sees right now.</summary>
     internal string DescribeOcclusion() => _occlusion?.DescribeForReview() ?? "no occlusion watch";
 

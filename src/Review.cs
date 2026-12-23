@@ -654,7 +654,7 @@ internal static partial class Program
 
         if (surface == "flicker")
         {
-            return ReviewFlicker(args.Length >= 3 && Normalise(args[2]) == "editor");
+            return ReviewFlicker(args.Length >= 3 ? Normalise(args[2]) : "");
         }
 
         if (surface == "cover")

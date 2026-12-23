@@ -1826,6 +1826,9 @@ internal sealed class Slider : FlatControl
         }
     }
 
+    /// <summary>True while the user is still at it: a drag, or keys and wheel not yet settled.</summary>
+    internal bool Adjusting => _dragging || _commit.Enabled;
+
     private Rectangle TrackRect
     {
         get
@@ -1944,6 +1947,11 @@ internal sealed class Slider : FlatControl
 
         base.OnKeyDown(e);
     }
+
+#if REVIEW
+    /// <summary>Surface tool only: a key press, as the keyboard gives it.</summary>
+    internal void PressKeyForReview(Keys key) => OnKeyDown(new KeyEventArgs(key));
+#endif
 
     /// <summary>Waits for the keys or the wheel to settle before touching the hardware.</summary>
     private void Debounce()

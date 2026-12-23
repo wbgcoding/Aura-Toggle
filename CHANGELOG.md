@@ -25,6 +25,7 @@ All notable changes to this project are documented here. The format follows
 - Uninstalling finds the settings of the original user also when their account name has accented letters
 - Changing a setting or an effect that shows or hides rows no longer flashes doubled labels and buttons in the settings panel and the preset editor
 - The knob of the brightness slider is no longer cut off at either end while it is highlighted
+- The window no longer greys out for a moment after changing the brightness, the colour, the effect or a preset
 
 ## [1.7.3] - 2026-11-25
 
