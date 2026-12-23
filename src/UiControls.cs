@@ -1731,6 +1731,10 @@ internal sealed class Slider : FlatControl
     private const int TrackHeightAt96 = 6;
     private const int KnobAt96 = 16;
 
+    /// <summary>Room beside the knob at either end of the track: its hover outline and its focus
+    /// ring reach past it and were cut off at the edge of the control.</summary>
+    private const int KnobRoomAt96 = 4;
+
     // The control's own height grows with the display; what is painted inside it does not, unless
     // it is taken from the current dpi like this.
     private int TrackHeight => this.Scaled(TrackHeightAt96);
@@ -1822,8 +1826,14 @@ internal sealed class Slider : FlatControl
         }
     }
 
-    private Rectangle TrackRect => new(
-        Knob / 2, (Height - TrackHeight) / 2, Math.Max(1, Width - Knob), TrackHeight);
+    private Rectangle TrackRect
+    {
+        get
+        {
+            int inset = (Knob / 2) + this.Scaled(KnobRoomAt96);
+            return new Rectangle(inset, (Height - TrackHeight) / 2, Math.Max(1, Width - (inset * 2)), TrackHeight);
+        }
+    }
 
     private float KnobCentre
     {
