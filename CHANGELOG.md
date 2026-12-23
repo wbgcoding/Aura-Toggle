@@ -28,6 +28,8 @@ All notable changes to this project are documented here. The format follows
 - The window no longer greys out for a moment after changing the brightness, the colour, the effect or a preset
 - The brightness slider no longer gets stuck while it is dragged again before the previous change has reached the controller
 - The brightness slider and its percentage follow a fast mouse without falling behind
+- An effect picked right after a colour is no longer undone by that colour while it is still being sent
+- The colour chips and the brightness slider change with the picked effect at once instead of after the controller has it
 
 ## [1.7.3] - 2026-11-25
 

@@ -6,7 +6,9 @@
 param(
     [string]$Exe = (Join-Path $PSScriptRoot "..\dist\AuraToggle.exe"),
     # The review build ("build.bat review"): the published exe carries no -review surfaces.
-    [string]$ReviewExe = (Join-Path $PSScriptRoot "..\bin\review-build\AuraToggle.exe")
+    [string]$ReviewExe = (Join-Path $PSScriptRoot "..\bin\review-build\AuraToggle.exe"),
+    # Runs only the tests whose name matches this pattern.
+    [string]$Only = ""
 )
 
 $ErrorActionPreference = "Stop"
@@ -102,6 +104,7 @@ function Invoke-Aura {
 
 function Test-Case {
     param([switch]$NeedsController, [string]$Name, [scriptblock]$Body)
+    if ($Only -and $Name -notmatch $Only) { return }
     if ($NeedsController -and -not $script:hasController) {
         Write-Host "  SKIP  $Name -- no Aura controller on this machine"
         $script:skipped++
@@ -1275,6 +1278,23 @@ Test-Case "the brightness slider keeps up with a fast mouse" {
     if (-not (Test-Path $report)) { throw "no aura-drag.txt was written" }
     if ((Get-Content $report)[-1] -ne "PASS") { throw ((Get-Content $report) -join "; ") }
     Assert-Equal 0 $process.ExitCode "-review drag exit code"
+}
+
+# An effect picked while two colours were still on their way to the controller was overtaken by the
+# second one, which put the old effect back; the old effect's controls stayed up for the whole switch.
+Test-Case "the last of several quick choices wins" {
+    $report = Join-Path $env:TEMP "aura-order.txt"
+    Remove-Item $report -Force -ErrorAction SilentlyContinue
+
+    $process = Start-Process $ReviewExe -ArgumentList "-review", "order" -PassThru
+    if (-not $process.WaitForExit(120000)) {
+        Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue
+        throw "-review order still running after 120 s"
+    }
+    if (-not (Test-Path $report)) { throw "no aura-order.txt was written" }
+    $failed = @(Get-Content $report | Where-Object { $_ -notlike "PASS*" })
+    if ($failed.Count -gt 0) { throw ($failed -join "; ") }
+    Assert-Equal 0 $process.ExitCode "-review order exit code"
 }
 
 }

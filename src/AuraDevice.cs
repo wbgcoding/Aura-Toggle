@@ -190,11 +190,21 @@ internal sealed class AuraDevice : IDisposable
     public List<AuraChannel> Channels =>
         _channels.ConvertAll(channel => new AuraChannel(channel.Index, channel.Header == 0, channel.Header));
 
+#if REVIEW
+    /// <summary>Stands in for the discovery while set, for <c>-review order</c>.</summary>
+    internal static Func<List<AuraDevice>>? ReviewDiscover { get; set; }
+#endif
+
     /// <summary>Every Aura LED controller present. Throws if none answers.</summary>
     public static List<AuraDevice> DiscoverAll()
     {
 #if REVIEW
         // The surface tool runs against stand-in controllers only; a real one is never opened.
+        if (ReviewDiscover != null)
+        {
+            return ReviewDiscover();
+        }
+
         if (AuraFiles.ReviewStore)
         {
             throw new AuraNotFoundException(Strings.ErrorControllerNotFound, 3);

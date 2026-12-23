@@ -156,7 +156,7 @@ internal sealed partial class ToggleForm
     {
         // A reset writes the state back on a worker; until that lands, the file on disk is the
         // deleted one and would read as a first run.
-        if (_busy || !_revealed || IsDisposed || _stateWrite is { IsCompleted: false })
+        if (_busy || _waitingRuns.Count > 0 || !_revealed || IsDisposed || _stateWrite is { IsCompleted: false })
         {
             return;
         }

@@ -152,7 +152,7 @@ internal sealed partial class ToggleForm
     /// nothing in the notification area names a channel (same reasoning as the lighting entry).
     /// </summary>
     private void ApplyTrayEffect(string key, string text) =>
-        ApplyEffect(key, text, deviceKey: null, channel: -1, CurrentColour);
+        PickEffect(key, text, deviceKey: null, channel: -1, CurrentColour);
 
     /// <summary>Sends the window to the notification area, where the tray menu takes over.</summary>
     private void HideToTray()

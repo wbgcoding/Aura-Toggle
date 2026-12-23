@@ -72,6 +72,18 @@ internal static partial class Program
                 }
 
                 List<(long From, long To)> drags = await Task.Run(() => DragForReview(track, dragMs));
+
+                // Nothing reached the slider. Windows refuses a made-up pointer while a program with
+                // higher rights is in front, so a window left open by someone else shows up here.
+                if (changes.Count == 0)
+                {
+                    bool moves = ReviewMoveCursor(track.Left, track.Top) && Cursor.Position == track.Location;
+                    _ = ReviewWindowProcess(ReviewForeground(), out uint owner);
+                    using Process front = Process.GetProcessById((int)owner);
+                    lines.Add($"no input: pointer {(moves ? "moves" : "BLOCKED")}, in front {front.ProcessName}, "
+                        + $"slider visible {slider.Visible} enabled {slider.Enabled}");
+                }
+
                 await Task.Delay(800);
 
                 slider.ValueChanged -= changed;
@@ -113,6 +125,12 @@ internal static partial class Program
         Application.Run(form);
         return exitCode;
     }
+
+    [DllImport("user32.dll", EntryPoint = "GetForegroundWindow")]
+    private static extern IntPtr ReviewForeground();
+
+    [DllImport("user32.dll", EntryPoint = "GetWindowThreadProcessId")]
+    private static extern uint ReviewWindowProcess(IntPtr window, out uint process);
 
     [DllImport("user32.dll", EntryPoint = "PostMessageW")]
     private static extern bool ReviewPost(IntPtr window, uint message, IntPtr wParam, IntPtr lParam);

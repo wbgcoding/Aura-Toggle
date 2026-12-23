@@ -157,11 +157,22 @@ internal sealed partial class ToggleForm : Form
     /// Only the latest of this and <see cref="_afterQuiet"/> is kept.</summary>
     private bool _clickAfterQuiet;
 
+    /// <summary>The parked request came after the effect in <see cref="_pendingEffect"/> and runs after it.</summary>
+    private bool _parkedAfterEffect;
+
     /// <summary>
     /// The newest effect picked while a switch was running, applied once it ends. Arrow keys on the
     /// closed list pick one effect per press; applying each would drop all but the first.
     /// </summary>
     private (string Key, string Text, string? DeviceKey, int Channel, Color Colour)? _pendingEffect;
+
+    /// <summary>
+    /// The effect picked last, shown from the pick until the controller has it: the chips and the
+    /// slider of the old effect would otherwise stay up, and stay usable, for the whole switch.
+    /// Cleared once nothing newer is on its way; the real state is then painted, so a failed
+    /// switch goes back. <c>Preset</c> is the name of a custom preset, empty for a built-in effect.
+    /// </summary>
+    private (string? DeviceKey, int Channel, byte Mode, Color Colour, string Preset)? _shownEffect;
 
     /// <summary>The error dialog on screen, if any: a second failure brings it forward instead of stacking another.</summary>
     private ErrorDialog? _errorDialog;
@@ -1239,6 +1250,13 @@ internal sealed partial class ToggleForm : Form
         {
             (string? deviceKey, int channel) = Target;
             var shown = DisplayedFor(_state, deviceKey == null ? new() : _channelStates.Get(), _devices, deviceKey, channel);
+            if (_shownEffect is { } picked && picked.DeviceKey == deviceKey && picked.Channel == channel)
+            {
+                shown = picked.Preset.Length > 0
+                    ? shown with { On = true }
+                    : shown with { On = true, Mode = picked.Mode, Colour = picked.Colour };
+            }
+
             return _switchingTo is { } switching && switching.DeviceKey == deviceKey && switching.Channel == channel
                 ? shown with { On = switching.On }
                 : shown;
@@ -1293,12 +1311,13 @@ internal sealed partial class ToggleForm : Form
         (string? deviceKey, int channel) = Target;
         List<AuraDeviceSummary> devices = new(_devices);
 
-        if (_busy && _busyQuiet)
+        if (_busy ? _busyQuiet : _waitingRuns.Count > 0)
         {
             // Another switch is still on its way. Parked as a bare request, this click would run
             // later without the flip and with the grey-out; it runs as a click of its own instead.
             _clickAfterQuiet = true;
             _afterQuiet = null;
+            _parkedAfterEffect = _pendingEffect != null;
             return;
         }
 
@@ -1325,8 +1344,27 @@ internal sealed partial class ToggleForm : Form
 
         // The colour that goes with a built-in effect is the one on show, which for a single
         // channel is that channel's own rather than whatever was last set board-wide.
+        // Read from the chips, which already show a colour that is still waiting for its turn.
         (string? deviceKey, int channel) = Target;
-        _pendingEffect = (_effects.Selected.Key, _effects.Selected.Text, deviceKey, channel, _displayed.Colour);
+        PickEffect(_effects.Selected.Key, _effects.Selected.Text, deviceKey, channel, _colours.Colour);
+    }
+
+    /// <summary>Shows a picked effect at once and applies it as soon as the controller is free.</summary>
+    private void PickEffect(string key, string text, string? deviceKey, int channel, Color colour)
+    {
+        _pendingEffect = (key, text, deviceKey, channel, colour);
+        _parkedAfterEffect = false;
+
+        if (key.StartsWith(CustomPrefix, StringComparison.Ordinal))
+        {
+            _shownEffect = (null, -1, _state.Mode, colour, text);
+        }
+        else if (AuraPresets.Find(key) is AuraPreset built)
+        {
+            _shownEffect = (deviceKey, channel, built.Mode, colour, "");
+        }
+
+        Render();
         ApplyPendingEffect();
     }
 
@@ -1336,7 +1374,8 @@ internal sealed partial class ToggleForm : Form
     /// </summary>
     private void ApplyPendingEffect()
     {
-        if (_busy || IsDisposed || _pendingEffect is not { } pick)
+        // Colours picked before it and still queued go first, or they would undo it.
+        if (_busy || _waitingRuns.Count > 0 || IsDisposed || _pendingEffect is not { } pick)
         {
             return;
         }
@@ -1367,6 +1406,13 @@ internal sealed partial class ToggleForm : Form
             {
                 _ = Run(() => Program.ApplyCustomPreset(preset), quiet: true);
             }
+            else
+            {
+                // Gone since the list was filled: back to what the board is running.
+                _shownEffect = null;
+                Render();
+                ReleaseParked();
+            }
 
             return;
         }
@@ -1383,6 +1429,15 @@ internal sealed partial class ToggleForm : Form
         {
             Color colour = _colours.Colour;
             (string? deviceKey, int channel) = Target;
+
+            // The effect this colour is for has not been sent yet: it takes the colour along.
+            if (_pendingEffect is { } waiting && waiting.DeviceKey == deviceKey && waiting.Channel == channel
+                && AuraPresets.Find(waiting.Key) is { } pending && pending.Mode == preset.Mode)
+            {
+                PickEffect(waiting.Key, waiting.Text, deviceKey, channel, colour);
+                return;
+            }
+
             // Queued: a second release while the first is still on the controller is a colour the
             // user picked, and dropping it leaves the chip showing one the board is not.
             _ = Run(() => Program.ApplyPreset(preset, colour, deviceKey, channel), queue: true, quiet: true);
@@ -2198,16 +2253,18 @@ internal sealed partial class ToggleForm : Form
     /// for a request whose result is already on show.</param>
     private async Task Run(Func<AuraState> action, bool queue = false, bool quiet = false)
     {
-        if (_busy)
+        // Between two queued requests the controller is free for a moment, but not for a newer one.
+        if (_busy || _waitingRuns.Count > 0)
         {
             // A quiet hold shows nothing, so a click that lands during it has nothing telling
             // the user it was refused. It is parked instead and runs once the hold ends; only
             // the latest one is kept, so a few quick clicks end on the last of them rather than
             // on whichever happened to get its turn first.
-            if (!queue && _busyQuiet)
+            if (!queue && (_busyQuiet || !_busy))
             {
                 _afterQuiet = (action, quiet);
                 _clickAfterQuiet = false;
+                _parkedAfterEffect = _pendingEffect != null;
                 return;
             }
 
@@ -2276,6 +2333,11 @@ internal sealed partial class ToggleForm : Form
                 // With a newer request waiting, its result is what the controls already show;
                 // painting this one in between would jump them back for a moment.
                 bool newer = _afterQuiet != null || _waitingRuns.Count > 0;
+                if (!newer && _pendingEffect == null)
+                {
+                    _shownEffect = null;
+                }
+
 #if REVIEW
                 long settling = System.Diagnostics.Stopwatch.GetTimestamp();
 #endif
@@ -2314,20 +2376,9 @@ internal sealed partial class ToggleForm : Form
         _busy = busy;
         _busyQuiet = busy && quiet;
 
-        // Whatever was parked during the hold runs now: posted, so the caller finishes first.
-        // A preview that takes the controller again before it gets there parks it once more.
-        if (endsQuietHold && _afterQuiet is { } parked && !IsDisposed)
+        if (endsQuietHold)
         {
-            _afterQuiet = null;
-
-            // As quiet as it was asked for: a run that greys the controls out would take the
-            // slider away from a user already dragging it again.
-            BeginInvoke(() => _ = Run(parked.Action, quiet: parked.Quiet));
-        }
-        else if (endsQuietHold && _clickAfterQuiet && !IsDisposed)
-        {
-            _clickAfterQuiet = false;
-            BeginInvoke(() => OnToggleClick(this, EventArgs.Empty));
+            ReleaseParked();
         }
 
         if (busy && quiet)
@@ -2349,6 +2400,33 @@ internal sealed partial class ToggleForm : Form
         if (_pendingEffect != null && !IsDisposed)
         {
             BeginInvoke(ApplyPendingEffect);
+        }
+    }
+
+    /// <summary>
+    /// Runs whatever was parked during a quiet hold: posted, so the caller finishes first. A preview
+    /// that takes the controller again before it gets there parks it once more. Requests made before
+    /// it go first; the last of them comes through here again.
+    /// </summary>
+    private void ReleaseParked()
+    {
+        if (IsDisposed || _waitingRuns.Count > 0 || (_parkedAfterEffect && _pendingEffect != null))
+        {
+            return;
+        }
+
+        if (_afterQuiet is { } parked)
+        {
+            _afterQuiet = null;
+
+            // As quiet as it was asked for: a run that greys the controls out would take the
+            // slider away from a user already dragging it again.
+            BeginInvoke(() => _ = Run(parked.Action, quiet: parked.Quiet));
+        }
+        else if (_clickAfterQuiet)
+        {
+            _clickAfterQuiet = false;
+            BeginInvoke(() => OnToggleClick(this, EventArgs.Empty));
         }
     }
 
@@ -2484,6 +2562,7 @@ internal sealed partial class ToggleForm : Form
         _displayed = Displayed;
         (byte mode, Color colour, bool on, byte brightness) = _displayed;
         bool wholeBoard = Target.DeviceKey == null;
+        string customPreset = _shownEffect is { DeviceKey: null } picked ? picked.Preset : _state.CustomPreset;
 
         string effectKey;
         bool usesColour;
@@ -2498,12 +2577,12 @@ internal sealed partial class ToggleForm : Form
         // A custom preset is a bundle across channels, so it only names itself while the
         // selector is on "all channels"; with one channel picked, that channel's effect is
         // the honest thing to show.
-        if (wholeBoard && _state.CustomPreset.Length > 0)
+        if (wholeBoard && customPreset.Length > 0)
         {
-            effectKey = CustomKey(_state.CustomPreset);
+            effectKey = CustomKey(customPreset);
             usesColour = false;
 
-            if (_customPresets.Get().Find(p => p.Name == _state.CustomPreset) is CustomPreset active &&
+            if (_customPresets.Get().Find(p => p.Name == customPreset) is CustomPreset active &&
                 MostUsed(active) is CustomPresetEntry common)
             {
                 painted = common.Mode;
@@ -2536,11 +2615,8 @@ internal sealed partial class ToggleForm : Form
 
         _effects.Colour = colour;
 
-        // A newer pick is still waiting for its turn: snapping the list back would undo it.
-        if (_pendingEffect == null)
-        {
-            _effects.ShowSelection(effectKey);
-        }
+        // Includes a pick still waiting for its turn, see _shownEffect.
+        _effects.ShowSelection(effectKey);
 
         _colours.Colour = colour;
         _colours.Visible = usesColour;

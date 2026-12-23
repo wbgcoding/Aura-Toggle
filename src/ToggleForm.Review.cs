@@ -50,6 +50,58 @@ internal sealed partial class ToggleForm
         _ = ApplyStartAction();
     }
 
+    /// <summary>Picks an entry in the effect list, as a click on it does.</summary>
+    internal void PickForReview(string key)
+    {
+        _effects.ShowSelection(key);
+        OnEffectChosen(this, EventArgs.Empty);
+    }
+
+    internal void ColourForReview(System.Drawing.Color colour)
+    {
+        _colours.Colour = colour;
+        OnColourPicked(this, EventArgs.Empty);
+    }
+
+    internal void TrayEffectForReview(string key) => ApplyTrayEffect(key, key);
+
+    /// <summary>One step on the slider, sent at once instead of after the keys have settled.</summary>
+    internal void BrightnessForReview()
+    {
+        _brightness.Value = _brightness.Value > 50 ? _brightness.Value - 5 : 100;
+        OnBrightnessCommitted(this, EventArgs.Empty);
+    }
+
+    /// <summary>Points the selector at the first single channel, or back at all of them.</summary>
+    internal void SelectChannelForReview(bool single)
+    {
+        _channel.ShowSelection(single ? ChannelPrefix + AuraFiles.ChannelKey(_devices[0].Key, _devices[0].Channels[1].Index) : ChannelAll);
+        RefreshEffectItems();
+        Render();
+    }
+
+    /// <summary>Waits until nothing has been on its way to the controller for half a second.</summary>
+    internal async System.Threading.Tasks.Task SettledForReview()
+    {
+        for (int quiet = 0; quiet < 10; quiet = _busy || _waitingRuns.Count > 0 ? 0 : quiet + 1)
+        {
+            await System.Threading.Tasks.Task.Delay(50);
+        }
+    }
+
+    /// <summary>The effect the list names, and whether the chips and the slider are on show.</summary>
+    internal string ShownForReview() =>
+        $"{AuraPresets.Find(_effects.Selected?.Key ?? "")?.Mode} chips {_colours.Visible} slider {_brightnessRow.Visible}";
+
+    /// <summary>Whether the files agree with the window, with the lighting on or off as asked, and with the green chip if asked.</summary>
+    internal bool BoardForReview(bool green, bool on)
+    {
+        (string? deviceKey, int channel) = Target;
+        var stored = DisplayedFor(AuraState.Load(), AuraChannelStates.All(), _devices, deviceKey, channel);
+        return stored == _displayed && stored.On == on && AuraPresets.Find(_effects.Selected?.Key ?? "")?.Mode == stored.Mode
+            && (!green || stored.Colour.ToArgb() == System.Drawing.Color.FromArgb(0, 255, 0).ToArgb());
+    }
+
     /// <summary>What the occlusion check sees right now.</summary>
     internal string DescribeOcclusion() => _occlusion?.DescribeForReview() ?? "no occlusion watch";
 
