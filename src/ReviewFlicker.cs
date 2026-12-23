@@ -1,0 +1,66 @@
+#if REVIEW
+using System;
+using System.Drawing;
+using System.Linq;
+using System.Threading.Tasks;
+using System.Windows.Forms;
+
+namespace AuraToggle;
+
+internal static partial class Program
+{
+    /// <summary>
+    /// "flicker": opens the settings panel from the real window in the top left corner and flips its
+    /// switches one after the other, half a second apart, for a recording of the VM's screen: between
+    /// two flips the panel may only ever show the picture from before or the one from after.
+    /// "flicker editor" does the same with the preset editor, whose rows come and go with the effect.
+    /// </summary>
+    private static int ReviewFlicker(bool presetEditor)
+    {
+        ApplicationConfiguration.Initialize();
+        ToggleForm.ReviewDevices = ReviewControllers();
+
+        // A running animation behind the panel would make every frame differ.
+        (AuraSettings.Load() with { Animate = false, HotkeyEnabled = true }).Save();
+
+        if (presetEditor)
+        {
+            var editor = new CustomPresetEditor(null, ReviewControllers(), AuraState.Load());
+            editor.Shown += async (_, _) =>
+            {
+                await Task.Delay(3000);
+                for (int i = 0; i < 12; i++)
+                {
+                    editor.ReviewPick(0, i % 2 == 0 ? "rainbow" : "static");
+                    await Task.Delay(500);
+                }
+            };
+            editor.FormClosed += (_, _) => Application.Exit();
+            editor.Open(Point.Empty, owner: null);
+            Application.Run();
+            return 0;
+        }
+
+        var form = new ToggleForm();
+        form.Shown += async (_, _) =>
+        {
+            form.TopMost = true;
+            form.Location = Point.Empty;
+            await Task.Delay(1500);
+            form.OpenSettingsForReview();
+            await Task.Delay(1500);
+
+            SettingsPopup panel = Application.OpenForms.OfType<SettingsPopup>().Single();
+            string[] steps = { "autostart", "autostart", "hotkey", "hotkey", "minimise", "ontop" };
+            foreach (string step in Enumerable.Repeat(steps, 3).SelectMany(round => round))
+            {
+                panel.FlipForReview(step);
+                await Task.Delay(500);
+            }
+        };
+
+        Application.Run(form);
+        return 0;
+    }
+}
+#endif

@@ -534,21 +534,24 @@ internal sealed class CustomPresetEditor : PopupForm
     /// </summary>
     private void EffectChosen(ChannelRow row)
     {
-        ShowColours(row);
-
-        if (row.Effect.Selected is { } picked && AuraPresets.Find(picked.Key) is { UsesColour: false })
+        Rearrange(() =>
         {
-            foreach (ChannelRow other in _rows)
+            ShowColours(row);
+
+            if (row.Effect.Selected is { } picked && AuraPresets.Find(picked.Key) is { UsesColour: false })
             {
-                if (other != row && other.DeviceKey == row.DeviceKey)
+                foreach (ChannelRow other in _rows)
                 {
-                    other.Effect.ShowSelection(picked.Key);
-                    ShowColours(other);
+                    if (other != row && other.DeviceKey == row.DeviceKey)
+                    {
+                        other.Effect.ShowSelection(picked.Key);
+                        ShowColours(other);
+                    }
                 }
             }
-        }
 
-        FitToContent();
+            FitToContent();
+        });
         RaisePreview();
     }
 

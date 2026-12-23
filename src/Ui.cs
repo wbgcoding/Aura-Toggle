@@ -1293,6 +1293,46 @@ internal abstract class PopupForm : Form
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool SetWindowPos(IntPtr window, IntPtr after, int x, int y, int width, int height, uint flags);
 
+    [DllImport("user32.dll")]
+    private static extern IntPtr SendMessage(IntPtr window, int message, IntPtr wParam, IntPtr lParam);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool RedrawWindow(IntPtr window, IntPtr area, IntPtr region, uint flags);
+
+    private bool _rearranging;
+
+    /// <summary>
+    /// Shows, hides and moves rows as one change on screen. Every row is a window of its own that
+    /// Windows moves by copying its old pixels, so without this a row switched on or off left
+    /// doubled labels and buttons on the panel until each of them had painted itself again.
+    /// </summary>
+    /// <param name="change">Changes the rows and fits the window to them.</param>
+    protected void Rearrange(Action change)
+    {
+        if (_rearranging || !IsHandleCreated || !Visible)
+        {
+            change();
+            return;
+        }
+
+        const int SetRedraw = 0x000B;
+        const uint InvalidateEraseAllNow = 0x0001 | 0x0004 | 0x0080 | 0x0100; // RDW_INVALIDATE|ERASE|ALLCHILDREN|UPDATENOW
+
+        _rearranging = true;
+        SendMessage(Handle, SetRedraw, IntPtr.Zero, IntPtr.Zero);
+        try
+        {
+            change();
+        }
+        finally
+        {
+            _rearranging = false;
+            SendMessage(Handle, SetRedraw, new IntPtr(1), IntPtr.Zero);
+            RedrawWindow(Handle, IntPtr.Zero, IntPtr.Zero, InvalidateEraseAllNow);
+        }
+    }
+
     protected override void Dispose(bool disposing)
     {
         Trace("dispose");

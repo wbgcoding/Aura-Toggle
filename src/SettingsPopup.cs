@@ -163,8 +163,11 @@ internal sealed class SettingsPopup : PopupForm
                 }
             }
 
-            UpdateStartActionVisibility();
-            FitToContent();
+            Rearrange(() =>
+            {
+                UpdateStartActionVisibility();
+                FitToContent();
+            });
         };
 
         _resetArm = new ArmedButton(_reset, Strings.SettingReset, Strings.SettingResetConfirm);
@@ -548,27 +551,33 @@ internal sealed class SettingsPopup : PopupForm
             _hotkeyEnabled.Checked = enabled;
         }
 
-        _hotkeyRecord.Visible = enabled;
-        _hotkeyHint.Visible = true;
-        // Setting Checked raises no event, so the close note that depends on the
-        // hotkey switch has to be refreshed here before the height is fitted.
-        UpdateStartActionVisibility();
-        FitToContent();
+        Rearrange(() =>
+        {
+            _hotkeyRecord.Visible = enabled;
+            _hotkeyHint.Visible = true;
+            // Setting Checked raises no event, so the close note that depends on the
+            // hotkey switch has to be refreshed here before the height is fitted.
+            UpdateStartActionVisibility();
+            FitToContent();
+        });
     }
 
     private void Apply()
     {
         _appliedAt = Environment.TickCount64;
         bool languageChanged = Settings.Language != (_language.Selected?.Key ?? AuraSettings.LanguageAuto);
-        _hotkeyHint.Visible = false;
         if (_recordingHotkey && !_hotkeyEnabled.Checked)
         {
             CancelRecordingHotkey();
         }
 
-        _hotkeyRecord.Visible = _hotkeyEnabled.Checked;
-        UpdateStartActionVisibility();
-        FitToContent();
+        Rearrange(() =>
+        {
+            _hotkeyHint.Visible = false;
+            _hotkeyRecord.Visible = _hotkeyEnabled.Checked;
+            UpdateStartActionVisibility();
+            FitToContent();
+        });
 
         // Reloaded and merged under the same lock every other settings writer uses, rather than
         // building on this popup's own possibly-stale Settings snapshot: a window-position save
@@ -596,7 +605,7 @@ internal sealed class SettingsPopup : PopupForm
             // Relocalises this panel in place: closing it here would undo exactly the click
             // that just chose the new language.
             Strings.Override = Settings.Language;
-            RefreshLanguage();
+            Rearrange(RefreshLanguage);
         }
 
         Changed?.Invoke(this, Settings);
@@ -674,6 +683,16 @@ internal sealed class SettingsPopup : PopupForm
 #if REVIEW
     /// <summary>Surface tool only: the start lighting list, opened the way a click does.</summary>
     internal void OpenStartActionsForReview() => _startAction.OpenForReview();
+
+    /// <summary>Surface tool only: flips one switch the way a click does.</summary>
+    internal void FlipForReview(string name) => (name switch
+    {
+        "autostart" => _autoStart,
+        "hotkey" => _hotkeyEnabled,
+        "minimise" => _minimiseOnClose,
+        "ontop" => _alwaysOnTop,
+        _ => throw new ArgumentOutOfRangeException(nameof(name)),
+    }).AccessibilityObject.DoDefaultAction();
 
     /// <summary>
     /// Review mode only: re-fits the panel at <paramref name="percent"/> of its measured width, the

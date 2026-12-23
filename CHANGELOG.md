@@ -23,6 +23,7 @@ All notable changes to this project are documented here. The format follows
 - Switches and buttons react to the left mouse button only, and screen readers can press them
 - The setup no longer takes a .NET runtime in the user's own profile for a usable one, which left an app that could not start
 - Uninstalling finds the settings of the original user also when their account name has accented letters
+- Changing a setting or an effect that shows or hides rows no longer flashes doubled labels and buttons in the settings panel and the preset editor
 
 ## [1.7.3] - 2026-11-25
 
