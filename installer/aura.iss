@@ -779,10 +779,11 @@ begin
     normal exec failure already falls through to the plain-constant fallback below. }
   Ran := False;
   try
-    { chcp 65001: the console's own code page would turn an accented profile name into a folder
-      that does not exist. }
+    { UTF-8, because the console's own code page would turn an accented profile name into a
+      folder that does not exist. The second cmd is needed: the first one keeps writing in the
+      code page it started with. }
     Ran := ExecAsOriginalUser(ExpandConstant('{cmd}'),
-      '/c chcp 65001 >nul & echo %LOCALAPPDATA%>"' + TempFile + '"',
+      '/c chcp 65001 >nul & "%ComSpec%" /c echo %LOCALAPPDATA%>"' + TempFile + '"',
       '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
   except
   end;
