@@ -73,7 +73,7 @@ public static class Capture
 
 $repo = Split-Path -Parent $PSScriptRoot
 $exe = Join-Path $repo "bin\review-build\AuraToggle.exe"
-if (-not (Test-Path $exe)) { throw "$exe not found - run build.bat portable first" }
+if (-not (Test-Path $exe)) { throw "$exe not found - run build.bat review first" }
 if (-not [System.IO.Path]::IsPathRooted($OutDir)) { $OutDir = Join-Path $repo $OutDir }
 
 # Without this the host is dpi unaware and GetWindowRect hands back virtualised coordinates while
