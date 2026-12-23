@@ -190,8 +190,8 @@ Write-Section "Fixed pixel sizes"
 # a line marked "unscaled:" says in its own words why it stays raw.
 foreach ($line in $sources) {
     if ($line.Text -match "Scaled\(" -or $line.Text -match "DesignSize" -or $line.Text -match "unscaled:") { continue }
-    if ($line.Text -match "new (Padding|Size)\(([^()]*,)?\s*([2-9]|[1-9]\d+)\b" -or
-        $line.Text -match "\.(Width|Height)\s*=\s*([2-9]|[1-9]\d+)\b") {
+    if ($line.Text -match "new (Padding|Size)\(([^()]*,)?\s*([2-9]|[1-9]\d+)(\.\d+)?f?\b" -or
+        $line.Text -match "\.(Width|Height)\s*=\s*([2-9]|[1-9]\d+)(\.\d+)?f?\b") {
         Add-Finding "$($line.File):$($line.Number)" "fixed pixel size without Scaled(): $($line.Text.Trim())"
     }
 }
