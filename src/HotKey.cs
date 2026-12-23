@@ -103,6 +103,16 @@ internal static class HotKey
         Enum.IsDefined(typeof(Keys), (Keys)virtualKey) &&
         !IsModifierKey(virtualKey);
 
+    /// <summary>
+    /// Whether a combination may be claimed system-wide. Shift alone is not enough for most keys:
+    /// Shift+A is a capital A, and registering it would take that letter away from every other
+    /// program. The function keys type nothing, so Shift is fine there.
+    /// </summary>
+    public static bool IsUsable(int modifiers, int virtualKey) =>
+        IsUsableKey(virtualKey) &&
+        ((modifiers & (ModControl | ModAlt | ModWin)) != 0 ||
+         ((modifiers & ModShift) != 0 && (Keys)virtualKey is >= Keys.F1 and <= Keys.F24));
+
     private static bool IsExtended(int virtualKey) => (Keys)virtualKey is
         Keys.Insert or Keys.Delete or Keys.Home or Keys.End or Keys.PageUp or Keys.PageDown or
         Keys.Left or Keys.Right or Keys.Up or Keys.Down or

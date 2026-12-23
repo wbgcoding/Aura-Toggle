@@ -129,6 +129,21 @@ public class HotKeyTests
         Assert.Equal(expected, HotKey.IsUsableKey(virtualKey));
     }
 
+    [Theory]
+    [InlineData(HotKey.ModShift, Keys.A, false)] // a capital letter
+    [InlineData(HotKey.ModShift, Keys.D1, false)]
+    [InlineData(HotKey.ModShift, Keys.Space, false)]
+    [InlineData(HotKey.ModShift, Keys.F1, true)]
+    [InlineData(HotKey.ModShift, Keys.F24, true)]
+    [InlineData(HotKey.ModShift | HotKey.ModControl, Keys.A, true)]
+    [InlineData(HotKey.ModAlt, Keys.A, true)]
+    [InlineData(0, Keys.F1, false)]
+    [InlineData(HotKey.ModControl, Keys.ShiftKey, false)]
+    public void ACombinationMustNotSwallowTyping(int modifiers, Keys key, bool usable)
+    {
+        Assert.Equal(usable, HotKey.IsUsable(modifiers, (int)key));
+    }
+
     [Fact]
     public void NoMouseButtonOrModifierIsEverUsable()
     {

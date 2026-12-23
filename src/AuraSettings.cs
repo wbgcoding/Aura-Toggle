@@ -133,8 +133,8 @@ internal sealed record AuraSettings(
 
     /// <summary>
     /// A hand-edited or corrupted <c>settings.json</c> could carry a packed hotkey the recorder
-    /// itself would never produce (<see cref="SettingsPopup"/> insists on at least one modifier
-    /// and a real key). Registering a bare key globally would swallow ordinary typing system-wide,
+    /// itself would never produce (<see cref="HotKey.IsUsable"/> holds for both).
+    /// Registering a bare key globally would swallow ordinary typing system-wide,
     /// and registering no key at all fails outright and switches the setting back off with no
     /// explanation, so anything malformed falls back to the default combination instead.
     /// </summary>
@@ -144,7 +144,7 @@ internal sealed record AuraSettings(
         int modifiers = HotKey.Modifiers(packed) & knownModifiers;
         int key = HotKey.VirtualKey(packed);
 
-        return modifiers == 0 || !HotKey.IsUsableKey(key) ? HotKey.Default : HotKey.Pack(modifiers, key);
+        return HotKey.IsUsable(modifiers, key) ? HotKey.Pack(modifiers, key) : HotKey.Default;
     }
 
     public void Save() => AuraFiles.Write(FileName, writer =>
