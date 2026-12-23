@@ -123,13 +123,13 @@
     <value>颜色像波浪一样沿通道流动。不可调暗。</value>
   </data>
   <data name="ErrorControllerNotFound" xml:space="preserve">
-    <value>未找到 Aura LED 控制器（USB VID 0B05）。此工具仅适用于配备 Aura USB 灯光的 ASUS 主板。</value>
+    <value>未找到 Aura 控制器（USB VID 0B05）。Aura Toggle 仅适用于配备 Aura USB 灯光的 ASUS 主板。</value>
   </data>
   <data name="ErrorControllerBusy" xml:space="preserve">
-    <value>Aura LED 控制器正被其他程序占用（Armoury Crate、OpenRGB、SignalRGB）。请关闭后重试。</value>
+    <value>Aura 控制器正被其他程序占用（Armoury Crate、OpenRGB、SignalRGB）。请关闭后重试。</value>
   </data>
   <data name="ErrorControllerOpen" xml:space="preserve">
-    <value>无法打开 LED 控制器（Windows 错误 {0}）。</value>
+    <value>无法打开 Aura 控制器（Windows 错误 {0}）。</value>
   </data>
   <data name="ErrorDeviceList" xml:space="preserve">
     <value>Windows 无法列出已连接的设备（错误 {0}）。</value>
@@ -174,7 +174,7 @@
     <value>应用后关闭程序</value>
   </data>
   <data name="SettingCloseAfterStartHotkeyNote" xml:space="preserve">
-    <value>热键仅在应用运行时有效。</value>
+    <value>热键仅在程序运行时有效。</value>
   </data>
   <data name="TrayOpen" xml:space="preserve">
     <value>打开</value>
@@ -279,7 +279,7 @@
     <value>未找到控制器。</value>
   </data>
   <data name="CustomPresetAccessibleName" xml:space="preserve">
-    <value>自定义预设编辑器</value>
+    <value>预设编辑器</value>
   </data>
   <data name="CustomPresetExport" xml:space="preserve">
     <value>导出</value>

@@ -34,7 +34,7 @@ job and gets out of the way.
    install (only installing a missing .NET runtime asks for it); installing for everyone asks once. The portable exe needs the
    [.NET 10 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/10.0); the installer
    fetches it for you
-3. Click the big button
+3. Click the big switch
 
 ---
 
@@ -59,8 +59,8 @@ Aura Toggle exists for the case where none of that is worth it for flipping one 
 - Or **one channel at a time**: the onboard zone steady white while an ARGB header breathes red
 - Nine built-in effects with a colour picker, applied instantly
 - **Brightness** for the colour effects, 10 to 100%, per channel or for the whole board
-- **Custom presets**: a name, one effect and colour per channel, saved and reusable
-- One window: a button that animates the running effect and switches it
+- **Presets** of your own: a name, one effect and colour per channel, saved and reusable
+- One window: a big switch that animates the running effect and turns the lighting on or off
 - Lives in the notification area, left-click for on/off
 - Full command line with exit codes: **Stream Deck**, scheduled tasks, scripts, shortcuts
 - A global hotkey (Ctrl+Alt+L by default, configurable) switches the whole board from anywhere
@@ -68,7 +68,7 @@ Aura Toggle exists for the case where none of that is worth it for flipping one 
   header lights up white and the rest of the board goes dark, so there is nothing to guess
 - **Ten languages** in the window *and* in the setup: English, German, Spanish, Portuguese,
   Italian, Dutch, Polish, Turkish, Japanese and Chinese
-- No driver, no telemetry, and no admin rights for the portable exe. The program itself makes no network connections at
+- No driver, no telemetry, and no admin rights for the portable exe. Aura Toggle itself makes no network connections at
   all; only the setup fetches the .NET runtime from Microsoft if your PC has none
 
 ## What it can't do
@@ -86,14 +86,14 @@ Aura Toggle exists for the case where none of that is worth it for flipping one 
 - Can't read the current effect back from the controller, it remembers what it last set instead
 - Doesn't survive a reboot on its own; see below for why, and what to do instead
 
-**Why "off" doesn't stay off without the tool running:** writing a look into the controller
+**Why "off" doesn't stay off without Aura Toggle running:** writing a look into the controller
 permanently means committing it to flash, and a write that goes wrong there can brick the
-controller for good. This tool deliberately never does that. Everything it sends is volatile, so
+controller for good. Aura Toggle deliberately never does that. Everything it sends is volatile, so
 a restart always brings the BIOS lighting back, on purpose. If you want lighting that starts off
-without this tool running, set autostart with "lighting at start: off" in the gear, or turn it off
-in the BIOS itself. Switch on "Apply and close the app" below it and the tool only sets that
-lighting at logon and quits again, with no window and nothing left running in the notification
-area. The global hotkey then only works once you start the tool yourself; in the normal autostart,
+without the app running, switch on "Start with Windows" in the settings and set "Lighting at start"
+to "Switch off", or turn it off in the BIOS itself. Switch on "Apply and close the app" below it
+and the app only sets that lighting at logon and quits again, with no window and nothing left running in the notification
+area. The global hotkey then only works once you start the app yourself; in the normal autostart,
 where it stays in the notification area, the hotkey works the whole time.
 
 ## Download
@@ -136,7 +136,7 @@ unins000.exe /VERYSILENT                                     :: silent uninstall
 `/SUPPRESSMSGBOXES` answers the setup's questions without stopping: a copy installed in another
 folder is kept, and a missing .NET runtime is downloaded.
 
-The setup speaks the same ten languages as the program and picks the one Windows is set to, so it
+The setup speaks the same ten languages as the app and picks the one Windows is set to, so it
 never opens with a language question in front of the wizard. `/LANG=` overrides that with any of
 `en de es pt it nl pl tr ja zh`.
 
@@ -144,12 +144,12 @@ never opens with a language question in front of the wizard. `/LANG=` overrides 
 
 <img src=".github/images/preview-light.webp" alt="Light mode" width="333" align="right">
 
-1. **Big button**: shows the state and switches it the moment you click; if the controller
+1. **Big switch**: shows the state and switches it the moment you click; if the controller
    cannot be reached, it flips back. While the lighting is on, it animates whatever effect is
    running, brightness included, at about 60 frames a second in step with the screen. The
-   animation stops while nothing of the button can be seen (hidden behind ordinary windows,
+   animation stops while nothing of the switch can be seen (hidden behind ordinary windows,
    minimised, on another virtual desktop, PC locked) and picks up where it left off.
-2. **Drop down**: pick a built-in effect or a saved custom preset; it applies immediately. Hover
+2. **Drop down**: pick a built-in effect or a saved preset; it applies immediately. Hover
    a built-in effect for a one-line explanation of what it does. The last row creates a preset;
    each preset of your own carries icons to duplicate it, edit it, or delete it (which asks once
    more before it does). F2, Ctrl+D and Delete edit, duplicate and delete from the keyboard.
@@ -163,25 +163,25 @@ never opens with a language question in front of the wizard. `/LANG=` overrides 
 4. **Colour chips**: appear for effects that use a colour, including a custom colour picker.
 5. **Brightness**: appears with the chips, 10 to 100%, and follows the channel selector: dim
    one header on its own, or set the whole board at once, which hands every channel back to the
-   board-wide value. The big button dims along while you drag, so the setting can be judged
+   board-wide value. The big switch dims along while you drag, so the setting can be judged
    before it is committed. Effects the controller generates itself cannot be dimmed, so the
    slider is not shown for those rather than sitting there doing nothing.
-6. **Gear**: minimise instead of close, always on top, animate switch, a global hotkey,
-   autostart, lighting at start (off, any effect or one of your own presets, optionally set
-   without the tool staying open), language, and a reset back to first-run
-   defaults (your own custom presets included). Before a reset deletes anything it zips every
+6. **Settings** (the gear): close to the notification area, always on top, animate the switch, a
+   global hotkey, start with Windows, lighting at start (off, any effect or one of your own presets,
+   optionally set without the app staying open), language, and a reset back to first-run
+   defaults (your own presets included). Before a reset deletes anything it zips every
    file it is about to remove into `reset-backup.zip`, right next to them.
 
-The icon sits in the notification area for as long as the tool runs, window open or not, and
+The icon sits in the notification area for as long as the app runs, window open or not, and
 minimising sends the window there. Left click the icon to toggle the lighting, double-click to
 bring the window up, right-click for the same options in a menu.
 
 The window reopens where and how wide you last left it, unless that spot belongs to a display
 that is no longer attached, in which case it centres itself rather than opening off-screen.
 
-### Custom presets
+### Presets
 
-A custom preset bundles one effect and colour **per channel** under a name of your own, the
+A preset bundles one effect and colour **per channel** under a name of your own, the
 onboard zone steady white while an ARGB header breathes red, say. Create one from the last row
 of the effect drop down: name it, then an effect and colour per channel, save. Every channel
 starts out matching whatever is running right now, so a preset that should just save the
@@ -219,7 +219,7 @@ AuraToggle.exe -help                      :: every command, explained
 
 `-on`, `--on`, `/on`, `on`: all accepted, any casing. Same for `off`, `toggle`, `preset`,
 `brightness`, `custom`, `list`, `status`, `version` and `help` (also `-h` and `/?`). Creating a
-custom preset only happens in the window; applying an existing one works from here too.
+preset only happens in the window; applying an existing one works from here too.
 
 **One channel or controller**, with `-on`, `-off`, `-toggle`, `-preset` and `-brightness`:
 
@@ -233,7 +233,7 @@ AuraToggle.exe -toggle -channel 2                  :: only that channel's own on
 
 `-channel` accepts a flat number from `-list`, the `<controller>.<channel>` form, the default
 name in any of the ten interface languages, or a name given in the window, matched the same
-forgiving way as preset names (casing, spaces and hyphens ignored). An unknown or ambiguous
+forgiving way as effect names (casing, spaces and hyphens ignored). An unknown or ambiguous
 target exits `2` and lists the possible targets on stderr. `-list` and `-status` are always in
 English, whatever the window's language, so a script reading them does not break when someone
 switches it; error messages stay translated.
@@ -304,19 +304,19 @@ names work too. An unknown name prints the list.
 
 Developed and verified on an **ASUS Z790 mainboard**. The controller is found by talking to it
 directly, not by a model list, so it either works or reports no controller found, see
-[Troubleshooting](#-troubleshooting).
+[Troubleshooting](#troubleshooting).
 
 ## Troubleshooting
 
-**"No Aura LED controller found"**
+**"No Aura controller found"**
 No Aura USB controller on the board, or lighting is off in the BIOS.
 
-**"The Aura LED controller is in use by another program"**
+**"The Aura controller is in use by another program"**
 Armoury Crate, OpenRGB or SignalRGB holds it open. Close them, two programs cannot drive the
 same controller.
 
 **The lighting comes back looking different**
-The controller cannot report which effect is running, so the tool remembers what it set last.
+The controller cannot report which effect is running, so the app remembers what it set last.
 On the very first switch-on it falls back to the ASUS rainbow. Reboot, or just pick the effect
 you want.
 
@@ -408,9 +408,9 @@ zone had already switched.
 ## Privacy
 
 No account, no telemetry, no analytics, no advertising, nothing profiled and nothing shared. The
-tool has no server of its own to send anything to.
+app has no server of its own to send anything to.
 
-The tool makes no network connections at all. It does not check for updates; new versions are on
+The app makes no network connections at all. It does not check for updates; new versions are on
 the [releases page](https://github.com/wbgcoding/Aura-Toggle/releases/latest). The only download
 involved is the setup's offer to fetch the .NET runtime from Microsoft when your PC has none.
 
@@ -418,7 +418,7 @@ State lives in `%LOCALAPPDATA%\aura-toggle`:
 
 - `state.json`: the last effect and brightness
 - `settings.json`: your preferences
-- `presets.json`: custom presets
+- `presets.json`: your presets
 - `channel-state.json`: what each channel was last set to, including its own brightness
 - `channel-names.json`: channels you renamed
 - `log.txt` (rotated to `log.old.txt` past 200 KB): start-up, version and error entries

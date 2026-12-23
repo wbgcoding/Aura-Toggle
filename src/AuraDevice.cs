@@ -562,7 +562,7 @@ internal sealed class AuraDevice : IDisposable
         if (report.Length < 2 || Array.IndexOf(AllowedCommands, report[1]) < 0)
         {
             throw new InvalidOperationException(
-                $"Refusing to send command 0x{(report.Length > 1 ? report[1] : 0):X2} to the LED controller.");
+                $"Refusing to send command 0x{(report.Length > 1 ? report[1] : 0):X2} to the Aura controller.");
         }
     }
 

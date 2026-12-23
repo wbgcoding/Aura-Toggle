@@ -794,7 +794,7 @@ internal static partial class Program
         WriteLine(Row($"-brightness <{AuraState.MinBrightness}-{AuraState.MaxBrightness}>",
             "Set the brightness in percent. Does nothing for the"));
         WriteLine(Row("", "effects the firmware colours itself."));
-        WriteLine("  -custom <name|number>   Apply a custom preset saved in the window, by name or by");
+        WriteLine("  -custom <name|number>   Apply a preset saved in the window, by name or by");
         WriteLine(Row("", "its number from -list."));
         WriteLine("  -list                   List every controller and channel with its identifiers.");
         WriteLine(Row("-status [--json]", "Print the effect, colour, brightness and state per"));

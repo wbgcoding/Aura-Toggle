@@ -123,13 +123,13 @@
     <value>色が波のようにチャンネル上を流れます。明るさは変更できません。</value>
   </data>
   <data name="ErrorControllerNotFound" xml:space="preserve">
-    <value>Aura LEDコントローラーが見つかりません（USB VID 0B05）。このツールはAura USB照明対応のASUSマザーボードでのみ動作します。</value>
+    <value>Auraコントローラーが見つかりません（USB VID 0B05）。Aura ToggleはAura USB照明対応のASUSマザーボードでのみ動作します。</value>
   </data>
   <data name="ErrorControllerBusy" xml:space="preserve">
-    <value>Aura LEDコントローラーは別のプログラム（Armoury Crate、OpenRGB、SignalRGB）で使用中です。そのプログラムを閉じてからもう一度試してください。</value>
+    <value>Auraコントローラーは別のプログラム（Armoury Crate、OpenRGB、SignalRGB）で使用中です。そのプログラムを閉じてからもう一度試してください。</value>
   </data>
   <data name="ErrorControllerOpen" xml:space="preserve">
-    <value>LEDコントローラーを開けません（Windows エラー {0}）。</value>
+    <value>Auraコントローラーを開けません（Windows エラー {0}）。</value>
   </data>
   <data name="ErrorDeviceList" xml:space="preserve">
     <value>Windows が接続されたデバイスを一覧表示できませんでした（エラー {0}）。</value>
@@ -279,7 +279,7 @@
     <value>コントローラーが見つかりません。</value>
   </data>
   <data name="CustomPresetAccessibleName" xml:space="preserve">
-    <value>カスタムプリセットエディター</value>
+    <value>プリセットエディター</value>
   </data>
   <data name="CustomPresetExport" xml:space="preserve">
     <value>エクスポート</value>

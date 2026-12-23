@@ -123,13 +123,13 @@
     <value>Kleur stroomt als een golf over het kanaal. Niet dimbaar.</value>
   </data>
   <data name="ErrorControllerNotFound" xml:space="preserve">
-    <value>Geen Aura-ledcontroller gevonden (USB VID 0B05). Dit hulpmiddel werkt alleen op ASUS-moederborden met Aura USB-verlichting.</value>
+    <value>Geen Aura-controller gevonden (USB VID 0B05). Aura Toggle werkt alleen op ASUS-moederborden met Aura USB-verlichting.</value>
   </data>
   <data name="ErrorControllerBusy" xml:space="preserve">
-    <value>De Aura-ledcontroller wordt door een ander programma gebruikt (Armoury Crate, OpenRGB, SignalRGB). Sluit het programma en probeer het opnieuw.</value>
+    <value>De Aura-controller wordt door een ander programma gebruikt (Armoury Crate, OpenRGB, SignalRGB). Sluit het programma en probeer het opnieuw.</value>
   </data>
   <data name="ErrorControllerOpen" xml:space="preserve">
-    <value>Kan de ledcontroller niet openen (Windows-fout {0}).</value>
+    <value>Kan de Aura-controller niet openen (Windows-fout {0}).</value>
   </data>
   <data name="ErrorDeviceList" xml:space="preserve">
     <value>Windows kon de aangesloten apparaten niet weergeven (fout {0}).</value>
@@ -279,7 +279,7 @@
     <value>Geen controller gevonden.</value>
   </data>
   <data name="CustomPresetAccessibleName" xml:space="preserve">
-    <value>Editor voor aangepaste voorinstellingen</value>
+    <value>Editor voor voorinstellingen</value>
   </data>
   <data name="CustomPresetExport" xml:space="preserve">
     <value>Exporteren</value>

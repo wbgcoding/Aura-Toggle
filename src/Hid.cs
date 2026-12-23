@@ -252,7 +252,7 @@ internal static class Hid
 internal sealed class HidAccessException : IOException
 {
     public HidAccessException(int win32Error)
-        : base($"Cannot open the LED controller (Windows error {win32Error}).")
+        : base($"Cannot open the Aura controller (Windows error {win32Error}).")
     {
     }
 }

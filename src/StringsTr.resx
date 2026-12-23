@@ -123,13 +123,13 @@
     <value>Renk kanal boyunca dalga gibi akar. Parlaklık ayarlanamaz.</value>
   </data>
   <data name="ErrorControllerNotFound" xml:space="preserve">
-    <value>Aura LED denetleyicisi bulunamadı (USB VID 0B05). Bu araç yalnızca Aura USB aydınlatmalı ASUS anakartlarda çalışır.</value>
+    <value>Aura denetleyicisi bulunamadı (USB VID 0B05). Aura Toggle yalnızca Aura USB aydınlatmalı ASUS anakartlarda çalışır.</value>
   </data>
   <data name="ErrorControllerBusy" xml:space="preserve">
-    <value>Aura LED denetleyicisi başka bir program tarafından kullanılıyor (Armoury Crate, OpenRGB, SignalRGB). Programı kapatıp yeniden dene.</value>
+    <value>Aura denetleyicisi başka bir program tarafından kullanılıyor (Armoury Crate, OpenRGB, SignalRGB). Programı kapatıp yeniden dene.</value>
   </data>
   <data name="ErrorControllerOpen" xml:space="preserve">
-    <value>LED denetleyicisi açılamıyor (Windows hatası {0}).</value>
+    <value>Aura denetleyicisi açılamıyor (Windows hatası {0}).</value>
   </data>
   <data name="ErrorDeviceList" xml:space="preserve">
     <value>Windows bağlı aygıtları listeleyemedi (hata {0}).</value>
@@ -279,7 +279,7 @@
     <value>Denetleyici bulunamadı.</value>
   </data>
   <data name="CustomPresetAccessibleName" xml:space="preserve">
-    <value>Özel ön ayar düzenleyicisi</value>
+    <value>Ön ayar düzenleyicisi</value>
   </data>
   <data name="CustomPresetExport" xml:space="preserve">
     <value>Dışa aktar</value>

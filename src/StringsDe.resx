@@ -123,13 +123,13 @@
     <value>Die Farbe fließt wellenförmig über den Kanal. Nicht dimmbar.</value>
   </data>
   <data name="ErrorControllerNotFound" xml:space="preserve">
-    <value>Kein Aura-LED-Controller gefunden (USB VID 0B05). Dieses Tool funktioniert nur auf ASUS-Mainboards mit Aura-USB-Beleuchtung.</value>
+    <value>Kein Aura-Controller gefunden (USB VID 0B05). Aura Toggle funktioniert nur auf ASUS-Mainboards mit Aura-USB-Beleuchtung.</value>
   </data>
   <data name="ErrorControllerBusy" xml:space="preserve">
-    <value>Der Aura-LED-Controller wird von einem anderen Programm belegt (Armoury Crate, OpenRGB, SignalRGB). Beende es und versuch es noch mal.</value>
+    <value>Der Aura-Controller wird von einem anderen Programm belegt (Armoury Crate, OpenRGB, SignalRGB). Beende es und versuch es noch mal.</value>
   </data>
   <data name="ErrorControllerOpen" xml:space="preserve">
-    <value>Der LED-Controller lässt sich nicht öffnen (Windows-Fehler {0}).</value>
+    <value>Der Aura-Controller lässt sich nicht öffnen (Windows-Fehler {0}).</value>
   </data>
   <data name="ErrorDeviceList" xml:space="preserve">
     <value>Windows konnte die angeschlossenen Geräte nicht auflisten (Fehler {0}).</value>
@@ -279,7 +279,7 @@
     <value>Kein Controller gefunden.</value>
   </data>
   <data name="CustomPresetAccessibleName" xml:space="preserve">
-    <value>Editor f&#252;r eigene Presets</value>
+    <value>Preset-Editor</value>
   </data>
   <data name="CustomPresetExport" xml:space="preserve">
     <value>Exportieren</value>

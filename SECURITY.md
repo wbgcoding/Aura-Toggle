@@ -22,7 +22,7 @@ Aura Toggle has no network code, no account and no server. Relevant reports are 
 
 - a way to make the exe or the setup load or run code it should not (DLL search order, files in
   its folders, the .NET runtime download in the setup)
-- a stored file in `%LOCALAPPDATA%\aura-toggle` that, when crafted, crashes the tool or makes it
+- a stored file in `%LOCALAPPDATA%\aura-toggle` that, when crafted, crashes the app or makes it
   do something other than switch the lighting
 - data written to the log or the error dialog that should not be there
 - anything that writes to the controller beyond what the README describes

@@ -123,13 +123,13 @@
     <value>Colour flows along the channel like a wave. Not dimmable.</value>
   </data>
   <data name="ErrorControllerNotFound" xml:space="preserve">
-    <value>No Aura LED controller found (USB VID 0B05). This tool only works on ASUS mainboards with Aura USB lighting.</value>
+    <value>No Aura controller found (USB VID 0B05). Aura Toggle only works on ASUS mainboards with Aura USB lighting.</value>
   </data>
   <data name="ErrorControllerBusy" xml:space="preserve">
-    <value>The Aura LED controller is in use by another program (Armoury Crate, OpenRGB, SignalRGB). Close it and try again.</value>
+    <value>The Aura controller is in use by another program (Armoury Crate, OpenRGB, SignalRGB). Close it and try again.</value>
   </data>
   <data name="ErrorControllerOpen" xml:space="preserve">
-    <value>Cannot open the LED controller (Windows error {0}).</value>
+    <value>Cannot open the Aura controller (Windows error {0}).</value>
   </data>
   <data name="ErrorDeviceList" xml:space="preserve">
     <value>Windows could not list the connected devices (error {0}).</value>
@@ -279,7 +279,7 @@
     <value>No controller found.</value>
   </data>
   <data name="CustomPresetAccessibleName" xml:space="preserve">
-    <value>Custom preset editor</value>
+    <value>Preset editor</value>
   </data>
   <data name="CustomPresetExport" xml:space="preserve">
     <value>Export</value>

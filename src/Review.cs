@@ -93,7 +93,7 @@ internal static partial class Program
         else if (surface == "error")
         {
             shown = ErrorDialog.Report(
-                new IOException("Sample error for review - the LED controller did not answer in time."),
+                new IOException("Sample error for review - the Aura controller did not answer in time."),
                 "Review", owner: null, onClosed: Application.Exit, requireMessageLoop: false);
         }
         else if (surface == "tip")
@@ -607,7 +607,7 @@ internal static partial class Program
         ("effects", "effect list, opened from the main window"),
         ("channels", "channel list, opened from the main window"),
         ("tray", "notification area menu with its effect list open, shown over the main window"),
-        ("editor", "new custom preset, opened from the main window"),
+        ("editor", "new preset, opened from the main window"),
         ("rename", "channel rename, opened from the main window"),
         ("textmenu", "right-click menu of the channel rename field, part of the name selected"),
         ("colour", "colour picker, opened from the custom colour chip"),
@@ -1230,7 +1230,7 @@ internal static partial class Program
             void OpenAlone()
             {
                 if (ErrorDialog.Report(
-                        new IOException("Sample error for review - the LED controller did not answer in time."),
+                        new IOException("Sample error for review - the Aura controller did not answer in time."),
                         "Review", owner: null, onClosed: () => { }, requireMessageLoop: false) is Form dialog)
                 {
                     dialog.Shown += async (_, _) =>

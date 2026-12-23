@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [1.7.4] - unreleased
 
+### Changed
+
+- Every text uses one name per thing: "Aura controller" and "preset" in the window, the error messages, the setup and the README, in all ten languages
+
 ### Fixed
 
 - Uninstalling keeps the autostart entry of a portable copy, also on an install that was ticked to start with Windows or upgraded from an earlier setup

@@ -123,13 +123,13 @@
     <value>El color fluye por el canal como una onda. No regulable.</value>
   </data>
   <data name="ErrorControllerNotFound" xml:space="preserve">
-    <value>No se encontró ningún controlador LED Aura (USB VID 0B05). Esta herramienta solo funciona en placas base ASUS con iluminación Aura por USB.</value>
+    <value>No se encontró ningún controlador Aura (USB VID 0B05). Aura Toggle solo funciona en placas base ASUS con iluminación Aura por USB.</value>
   </data>
   <data name="ErrorControllerBusy" xml:space="preserve">
-    <value>El controlador LED Aura está siendo usado por otro programa (Armoury Crate, OpenRGB, SignalRGB). Ciérralo e inténtalo de nuevo.</value>
+    <value>El controlador Aura está siendo usado por otro programa (Armoury Crate, OpenRGB, SignalRGB). Ciérralo e inténtalo de nuevo.</value>
   </data>
   <data name="ErrorControllerOpen" xml:space="preserve">
-    <value>No se puede abrir el controlador LED (error de Windows {0}).</value>
+    <value>No se puede abrir el controlador Aura (error de Windows {0}).</value>
   </data>
   <data name="ErrorDeviceList" xml:space="preserve">
     <value>Windows no pudo enumerar los dispositivos conectados (error {0}).</value>
@@ -279,7 +279,7 @@
     <value>No se encontró ningún controlador.</value>
   </data>
   <data name="CustomPresetAccessibleName" xml:space="preserve">
-    <value>Editor de preajustes personalizados</value>
+    <value>Editor de preajustes</value>
   </data>
   <data name="CustomPresetExport" xml:space="preserve">
     <value>Exportar</value>
