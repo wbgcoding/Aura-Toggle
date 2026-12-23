@@ -314,7 +314,7 @@ internal sealed partial class ToggleForm : Form
             {
                 (string? deviceKey, int channel) = Target;
                 _chosenBrightness = ((byte)_brightness.Value, deviceKey, channel);
-                PreviewBrightness();
+                PaintAdjustment();
             }
         };
         _brightness.ValueCommitted += OnBrightnessCommitted;
@@ -436,6 +436,11 @@ internal sealed partial class ToggleForm : Form
         ActiveControl = _toggle;
 
         _busyTimer.Tick += OnBusyTimerTick;
+        _dimTimer.Tick += (_, _) =>
+        {
+            _dimTimer.Stop();
+            PreviewBrightness();
+        };
 
         Shown += OnShown;
         FormClosing += OnFormClosing;
@@ -1410,6 +1415,35 @@ internal sealed partial class ToggleForm : Form
     }
 
     /// <summary>
+    /// Paints the knob and the number at once. Windows only gets round to painting when no input
+    /// is waiting, and a fast mouse always has the next move ready: left to that, the number stood
+    /// still for as long as the knob was moved quickly. The big button costs many times as much,
+    /// so it follows in steps; the timer paints the last one when the knob stops in between.
+    /// </summary>
+    private void PaintAdjustment()
+    {
+        _brightness.Update();
+        _brightnessValue.Update();
+
+        if (System.Diagnostics.Stopwatch.GetElapsedTime(_dimmedAt).TotalMilliseconds < DimStepMs)
+        {
+            _dimTimer.Start();
+            return;
+        }
+
+        _dimTimer.Stop();
+        PreviewBrightness();
+        _toggle.Update();
+        _dimmedAt = System.Diagnostics.Stopwatch.GetTimestamp();
+    }
+
+    private const int DimStepMs = 33;
+
+    private readonly System.Windows.Forms.Timer _dimTimer = new() { Interval = DimStepMs };
+
+    private long _dimmedAt;
+
+    /// <summary>
     /// Sent once the knob is released, for whatever the selector points at: one channel, one
     /// controller or the whole board, which is also what hands single channels back to the
     /// board-wide brightness.
@@ -1845,6 +1879,7 @@ internal sealed partial class ToggleForm : Form
         _trayClickTimer.Dispose();
         _busyTimer.Stop();
         _busyTimer.Dispose();
+        _dimTimer.Dispose();
         _revealTimer?.Stop();
         _revealTimer?.Dispose();
         _occlusion?.Dispose();
@@ -2491,6 +2526,9 @@ internal sealed partial class ToggleForm : Form
 
         _toggle.Text = on ? Strings.ButtonStateOn : Strings.ButtonStateOff;
         _toggle.Animate = _settings.Animate;
+
+        // A step of the slider still waiting to be painted is out of date now.
+        _dimTimer.Stop();
 
         // The button previews what the lighting actually looks like, brightness included; the
         // chips and the list icons keep showing the pure colour, because that is the choice.

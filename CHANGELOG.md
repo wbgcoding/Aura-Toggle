@@ -27,6 +27,7 @@ All notable changes to this project are documented here. The format follows
 - The knob of the brightness slider is no longer cut off at either end while it is highlighted
 - The window no longer greys out for a moment after changing the brightness, the colour, the effect or a preset
 - The brightness slider no longer gets stuck while it is dragged again before the previous change has reached the controller
+- The brightness slider and its percentage follow a fast mouse without falling behind
 
 ## [1.7.3] - 2026-11-25
 

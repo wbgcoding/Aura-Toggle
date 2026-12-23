@@ -1261,6 +1261,22 @@ Test-Case "every effect animates evenly and a click flips the button at once" {
     Assert-Equal 0 $process.ExitCode "-review perf exit code"
 }
 
+# The percentage stood still while the knob was moved quickly: a fast mouse always had the next move
+# waiting, and painting only comes after input. A change still being sent also took the slider away.
+Test-Case "the brightness slider keeps up with a fast mouse" {
+    $report = Join-Path $env:TEMP "aura-drag.txt"
+    Remove-Item $report -Force -ErrorAction SilentlyContinue
+
+    $process = Start-Process $ReviewExe -ArgumentList "-review", "drag" -PassThru
+    if (-not $process.WaitForExit(120000)) {
+        Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue
+        throw "-review drag still running after 120 s"
+    }
+    if (-not (Test-Path $report)) { throw "no aura-drag.txt was written" }
+    if ((Get-Content $report)[-1] -ne "PASS") { throw ((Get-Content $report) -join "; ") }
+    Assert-Equal 0 $process.ExitCode "-review drag exit code"
+}
+
 }
 finally {
     # Runs even when a test throws or the run is interrupted: leave the machine on the default
