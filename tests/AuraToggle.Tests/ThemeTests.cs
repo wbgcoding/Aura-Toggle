@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Linq;
+using System.Windows.Forms;
 using Xunit;
 
 namespace AuraToggle.Tests;
@@ -75,6 +76,35 @@ public class ThemeTests
             double ratio = Ratio(palette[(int)pair.Ink], palette[(int)pair.Fill]);
             Assert.True(ratio >= pair.Least, $"{theme}: {pair.Ink} on {pair.Fill} is {ratio:0.00}:1");
         });
+    }
+
+    // White is the text of a dark contrast theme and the surface of the light one.
+    [Theory]
+    [MemberData(nameof(Themes))]
+    public void AnInheritedColourIsTranslatedOnce(string theme)
+    {
+        foreach (string next in new[] { "Light", "Dark", "Black", "White" })
+        {
+            Color[] from = PaletteOf(theme);
+            Color[] to = PaletteOf(next);
+            using var window = new Panel
+            {
+                BackColor = from[(int)Theme.Role.Surface],
+                ForeColor = from[(int)Theme.Role.Text],
+            };
+            var row = new Panel();
+            var label = new Label();
+            row.Controls.Add(label);
+            window.Controls.Add(row);
+
+            Theme.Retint(window, from, to);
+
+            foreach (Control control in new Control[] { window, row, label })
+            {
+                Assert.Equal(to[(int)Theme.Role.Surface].ToArgb(), control.BackColor.ToArgb());
+                Assert.Equal(to[(int)Theme.Role.Text].ToArgb(), control.ForeColor.ToArgb());
+            }
+        }
     }
 
     // A window is re-coloured by looking its colours up in the palette it had: two roles sharing

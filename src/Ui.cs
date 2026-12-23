@@ -287,8 +287,16 @@ internal static class Theme
     public static Color Retint(Color colour) =>
         (_leaving is { } from ? Translate(colour, from, Palette, inkOnly: false) : null) ?? colour;
 
-    private static void Retint(Control control, Color[] from, Color[] to)
+    internal static void Retint(Control control, Color[] from, Color[] to)
     {
+        // Before the control itself: a child without colours of its own reads its parent's, and the
+        // new one may equal another role of the old palette (white is the text of a dark contrast
+        // theme and the surface of the light one), which would then be translated a second time.
+        foreach (Control child in control.Controls)
+        {
+            Retint(child, from, to);
+        }
+
         // A FlatControl inherits its background by default, but a panel that gave one of its own
         // still holds the old palette's colour in it, and a custom paint starts by clearing to
         // exactly that. Translating it here keeps the relationship the panel asked for instead of
@@ -314,11 +322,6 @@ internal static class Theme
         if (Translate(control.ForeColor, from, to, inkOnly: true) is Color foreground)
         {
             control.ForeColor = foreground;
-        }
-
-        foreach (Control child in control.Controls)
-        {
-            Retint(child, from, to);
         }
 
         control.Invalidate(true);
