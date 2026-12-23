@@ -2007,6 +2007,8 @@ internal sealed class Slider : FlatControl
             using var ring = new Pen(Theme.Accent, ringGrow);
             g.DrawEllipse(ring, RectangleF.Inflate(knob, ringGrow, ringGrow));
         }
+
+        base.OnPaint(e);
     }
 }
 

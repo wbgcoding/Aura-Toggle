@@ -25,6 +25,31 @@ internal sealed partial class ToggleForm
         _brightness.PressKeyForReview(System.Windows.Forms.Keys.Left);
     }
 
+    /// <summary>Called with how long the window took to settle after a switch, for <c>-review drag</c>.</summary>
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+    internal Action<double>? ReviewRenderMs { get; set; }
+
+    /// <summary>Puts the board on one effect and gives every switch a fixed length.</summary>
+    internal (Slider Slider, System.Windows.Forms.Label Value) PrepareDragForReview(byte mode, int switchMs)
+    {
+        _state = _state with { On = true, Mode = mode, CustomPreset = "" };
+        ReviewSwitch = () =>
+        {
+            byte percent = _chosenBrightness.Percent;
+            System.Threading.Thread.Sleep(switchMs);
+            return _state with { Brightness = percent };
+        };
+        Render();
+        return (_brightness, _brightnessValue);
+    }
+
+    /// <summary>Sends the start lighting as a Windows start does, through <see cref="ReviewSwitch"/>.</summary>
+    internal void StartLightingForReview()
+    {
+        _settings = _settings with { StartAction = AuraSettings.StartActionOff };
+        _ = ApplyStartAction();
+    }
+
     /// <summary>What the occlusion check sees right now.</summary>
     internal string DescribeOcclusion() => _occlusion?.DescribeForReview() ?? "no occlusion watch";
 

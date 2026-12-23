@@ -35,7 +35,7 @@ internal static partial class Program
         if (surface is not ("settings" or "error" or "editor" or "rename" or "layout" or "gear"
             or "tip" or "preview" or "caption"))
         {
-            WriteError("Usage: AuraToggle -review settings|error|editor|rename|layout|gear|tip|preview|caption|engine|perf|flicker|ids [scale%]");
+            WriteError("Usage: AuraToggle -review settings|error|editor|rename|layout|gear|tip|preview|caption|engine|perf|flicker|drag|ids [scale%]");
             return 2;
         }
 
@@ -655,6 +655,11 @@ internal static partial class Program
         if (surface == "flicker")
         {
             return ReviewFlicker(args.Length >= 3 ? Normalise(args[2]) : "");
+        }
+
+        if (surface == "drag")
+        {
+            return ReviewDrag();
         }
 
         if (surface == "cover")

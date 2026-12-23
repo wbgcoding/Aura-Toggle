@@ -116,7 +116,7 @@ internal sealed partial class ToggleForm
                     snapshot = Program.LightingRecords();
                 }
             }
-        }, queue: true);
+        }, queue: true, quiet: true);
 
         StartReassert(action, snapshot);
     }
@@ -156,7 +156,7 @@ internal sealed partial class ToggleForm
                 AuraState? next = Program.ReassertStartAction(action, ref snapshot);
                 changed = next == null;
                 return next ?? AuraState.Load();
-            }, queue: true);
+            }, queue: true, quiet: true);
 
             round++;
             if (changed || round >= Program.ReassertPausesMs.Length || IsDisposed)

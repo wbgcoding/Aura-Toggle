@@ -149,8 +149,9 @@ internal sealed partial class ToggleForm : Form
     private bool _busy;
     private bool _busyQuiet;
 
-    /// <summary>The latest request that arrived during a quiet hold, see <see cref="Run"/>.</summary>
-    private Func<AuraState>? _afterQuiet;
+    /// <summary>The latest request that arrived during a quiet hold, see <see cref="Run"/>, and
+    /// whether it asked to stay quiet itself.</summary>
+    private (Func<AuraState> Action, bool Quiet)? _afterQuiet;
 
     /// <summary>A click on the big button arrived during a quiet hold: see <see cref="OnToggleClick"/>.
     /// Only the latest of this and <see cref="_afterQuiet"/> is kept.</summary>
@@ -2170,7 +2171,7 @@ internal sealed partial class ToggleForm : Form
             // on whichever happened to get its turn first.
             if (!queue && _busyQuiet)
             {
-                _afterQuiet = action;
+                _afterQuiet = (action, quiet);
                 _clickAfterQuiet = false;
                 return;
             }
@@ -2240,11 +2241,17 @@ internal sealed partial class ToggleForm : Form
                 // With a newer request waiting, its result is what the controls already show;
                 // painting this one in between would jump them back for a moment.
                 bool newer = _afterQuiet != null || _waitingRuns.Count > 0;
+#if REVIEW
+                long settling = System.Diagnostics.Stopwatch.GetTimestamp();
+#endif
                 SetBusy(false);
                 if (!newer)
                 {
                     Render();
                 }
+#if REVIEW
+                ReviewRenderMs?.Invoke(System.Diagnostics.Stopwatch.GetElapsedTime(settling).TotalMilliseconds);
+#endif
             }
         }
     }
@@ -2274,10 +2281,13 @@ internal sealed partial class ToggleForm : Form
 
         // Whatever was parked during the hold runs now: posted, so the caller finishes first.
         // A preview that takes the controller again before it gets there parks it once more.
-        if (endsQuietHold && _afterQuiet is Func<AuraState> parked && !IsDisposed)
+        if (endsQuietHold && _afterQuiet is { } parked && !IsDisposed)
         {
             _afterQuiet = null;
-            BeginInvoke(() => _ = Run(parked));
+
+            // As quiet as it was asked for: a run that greys the controls out would take the
+            // slider away from a user already dragging it again.
+            BeginInvoke(() => _ = Run(parked.Action, quiet: parked.Quiet));
         }
         else if (endsQuietHold && _clickAfterQuiet && !IsDisposed)
         {
