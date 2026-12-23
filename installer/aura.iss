@@ -394,15 +394,14 @@ begin
   end;
 end;
 
-{ The official installer always goes to Program Files, but a machine with the SDK put there by
-  `dotnet-install` (common in dev/CI setups) can have it under a custom DOTNET_ROOT, or under
-  the user's own profile instead - checked too, so those machines are not asked to download
-  60 MB they already effectively have. }
+{ The two places the exe itself looks: Program Files, where the official installer puts the
+  runtime, and a custom DOTNET_ROOT. A runtime under the user's own profile, where
+  `dotnet-install` puts it, does not count without DOTNET_ROOT: the exe never looks there and
+  would not start. }
 function DesktopRuntimeInstalled: Boolean;
 begin
   Result :=
     HasDesktopRuntimeAt(ExpandConstant('{commonpf}\dotnet')) or
-    HasDesktopRuntimeAt(ExpandConstant('{localappdata}\Microsoft\dotnet')) or
     HasDesktopRuntimeAt(GetEnv('DOTNET_ROOT'));
 end;
 
@@ -758,7 +757,7 @@ end;
 function OriginalUserLocalAppData: String;
 var
   TempFile: String;
-  Lines: TArrayOfString;
+  Written: AnsiString;
   ResultCode: Integer;
   candidate: String;
   Ran: Boolean;
@@ -780,16 +779,18 @@ begin
     normal exec failure already falls through to the plain-constant fallback below. }
   Ran := False;
   try
-    Ran := ExecAsOriginalUser(ExpandConstant('{cmd}'), '/c echo %LOCALAPPDATA%>"' + TempFile + '"',
+    { chcp 65001: the console's own code page would turn an accented profile name into a folder
+      that does not exist. }
+    Ran := ExecAsOriginalUser(ExpandConstant('{cmd}'),
+      '/c chcp 65001 >nul & echo %LOCALAPPDATA%>"' + TempFile + '"',
       '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
   except
   end;
 
-  if Ran and (ResultCode = 0) and
-     LoadStringsFromFile(TempFile, Lines) and (GetArrayLength(Lines) > 0) then
+  if Ran and (ResultCode = 0) and LoadStringFromFile(TempFile, Written) then
   begin
-    candidate := Trim(Lines[0]);
-    if LooksLikeLocalAppData(candidate) then
+    candidate := Trim(UTF8Decode(Written));
+    if LooksLikeLocalAppData(candidate) and DirExists(candidate) then
       Result := candidate;
   end;
 
