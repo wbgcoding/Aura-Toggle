@@ -622,6 +622,7 @@ internal sealed class SettingsPopup : PopupForm
         _language.SetItems(Languages());
         _language.ShowSelection(selectedLanguage);
 
+        UpdateStartActionVisibility(); // its tooltip is translated too
         FitSelects();
         FitToContent();
     }
