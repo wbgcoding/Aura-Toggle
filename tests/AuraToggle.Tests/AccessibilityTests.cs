@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Linq;
+using System.Reflection;
 using System.Threading;
 using System.Windows.Forms;
 using Xunit;
@@ -95,6 +96,78 @@ public class AccessibilityTests
 
             Assert.True(picked);
             Assert.Equal(Color.FromArgb(64, 124, 255).ToArgb(), strip.Colour.ToArgb());
+        });
+    }
+
+    private static void Raise(Control control, string method, EventArgs e) =>
+        typeof(Control).GetMethod(method, BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(control, new object[] { e });
+
+    private static MouseEventArgs Mouse(MouseButtons button, int x = 5, int y = 5) => new(button, 1, x, y, 0);
+
+    [Fact]
+    public void OnlyTheLeftMouseButtonPressesAControl()
+    {
+        OnSta(() =>
+        {
+            using var toggle = new ToggleSwitch();
+            Raise(toggle, "OnClick", Mouse(MouseButtons.Right));
+            Raise(toggle, "OnClick", Mouse(MouseButtons.Middle));
+            Assert.False(toggle.Checked);
+
+            Raise(toggle, "OnClick", Mouse(MouseButtons.Left));
+            Assert.True(toggle.Checked);
+        });
+    }
+
+    [Fact]
+    public void AScreenReaderCanPressAControlUnlessItIsDisabled()
+    {
+        OnSta(() =>
+        {
+            using var toggle = new ToggleSwitch();
+            toggle.AccessibilityObject.DoDefaultAction();
+            Assert.True(toggle.Checked);
+
+            toggle.Enabled = false;
+            toggle.AccessibilityObject.DoDefaultAction();
+            Assert.True(toggle.Checked);
+
+            using var button = new PillButton();
+            int clicks = 0;
+            button.Click += (_, _) => clicks++;
+            button.AccessibilityObject.DoDefaultAction();
+            Assert.Equal(1, clicks);
+        });
+    }
+
+    [Fact]
+    public void AHeldKeyPicksAColourOnce()
+    {
+        OnSta(() =>
+        {
+            using var strip = new ColourStrip { Colour = Color.White };
+            int picked = 0;
+            strip.ColourPicked += (_, _) => picked++;
+
+            Raise(strip, "OnKeyDown", new KeyEventArgs(Keys.Right));
+            Raise(strip, "OnKeyDown", new KeyEventArgs(Keys.Space));
+            Raise(strip, "OnKeyDown", new KeyEventArgs(Keys.Space));
+            Assert.Equal(1, picked);
+            Assert.Equal(Color.FromArgb(255, 56, 56).ToArgb(), strip.Colour.ToArgb());
+
+            Raise(strip, "OnKeyUp", new KeyEventArgs(Keys.Space));
+            Raise(strip, "OnKeyDown", new KeyEventArgs(Keys.Space));
+            Assert.Equal(2, picked);
+        });
+    }
+
+    [Fact]
+    public void ATextFieldNamesTheBoxTheCaretSitsIn()
+    {
+        OnSta(() =>
+        {
+            using var field = new TextField { AccessibleName = "Preset name" };
+            Assert.Equal("Preset name", field.Controls.OfType<TextBox>().Single().AccessibilityObject.Name);
         });
     }
 

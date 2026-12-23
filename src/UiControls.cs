@@ -80,7 +80,7 @@ internal sealed class EffectButton : FlatControl
     /// <summary>The button is a switch: a screen reader should hear "checked" while the lighting is on.</summary>
     protected override AccessibleObject CreateAccessibilityInstance() => new ButtonAccessibleObject(this);
 
-    private sealed class ButtonAccessibleObject : ControlAccessibleObject
+    private sealed class ButtonAccessibleObject : FlatAccessibleObject
     {
         public ButtonAccessibleObject(EffectButton owner) : base(owner)
         {
@@ -284,7 +284,7 @@ internal sealed class EffectButton : FlatControl
         {
             Color fill = !Enabled
                 ? Theme.NeutralSoft
-                : Hovered ? Theme.Blend(Theme.Neutral, Color.White, 0.12) : Theme.Neutral;
+                : Hovered ? Theme.Blend(Theme.Neutral, Theme.Knob, 0.12) : Theme.Neutral;
 
             fill = Pressed ? Theme.Scale(fill, 0.9) : fill;
 
@@ -317,8 +317,7 @@ internal sealed class EffectButton : FlatControl
     /// <summary>
     /// The state word in wide upper case, drawn one letter at a time with a fixed gap between
     /// them: GDI+ has no letter-spacing to ask for. Upper case is applied here, at paint time
-    /// only: <see cref="Control.Text"/> itself stays "On"/"Off" (or "An"/"Aus"), which is what a
-    /// screen reader spells out, so it must never become "O N" or a pre-uppercased string.
+    /// only: <see cref="Control.Text"/> itself stays "On"/"Off" (or "An"/"Aus").
     /// </summary>
     private void DrawTrackedLabel(Graphics g)
     {
@@ -336,7 +335,8 @@ internal sealed class EffectButton : FlatControl
         }
 
         // A soft shadow keeps the label legible even over the brightest frame of an effect.
-        Color colour = Enabled ? Color.White : Theme.TextMuted;
+        // White over an effect, whose dark wash is made for it, in every theme.
+        Color colour = !Enabled ? Theme.Disabled : _on ? Color.White : Theme.Knob;
         if (_shadowImage == null || _shadowColour != colour)
         {
             RenderShadow(colour);
@@ -401,7 +401,7 @@ internal sealed class EffectButton : FlatControl
 
         // The muted label of a disabled button sits on a pale grey, where a full-strength shadow
         // reads as a smudge rather than depth.
-        float strength = colour == Color.White ? ShadowStrength : ShadowStrength * 0.35f;
+        float strength = Enabled ? ShadowStrength : ShadowStrength * 0.35f;
 
         var output = new int[width * height];
         for (int py = 0; py < height; py++)
@@ -598,13 +598,6 @@ internal sealed class ColourStrip : FlatControl
             return;
         }
 
-        if (e.KeyCode is Keys.Space or Keys.Enter)
-        {
-            Choose(_focusedChip);
-            e.Handled = true;
-            return;
-        }
-
         base.OnKeyDown(e);
     }
 
@@ -762,9 +755,9 @@ internal sealed class ColourStrip : FlatControl
         _closeOnClick = false;
     }
 
-    protected override void OnClick(EventArgs e)
+    protected override void Press(EventArgs e)
     {
-        base.OnClick(e);
+        base.Press(e);
 
         if (_closeOnClick)
         {
@@ -773,7 +766,8 @@ internal sealed class ColourStrip : FlatControl
             return;
         }
 
-        Choose(_hoveredChip);
+        // The pointer picks the chip under it, the keyboard the one it stands on.
+        Choose(e is MouseEventArgs mouse ? IndexAt(mouse.Location) : _focusedChip);
     }
 
 #if REVIEW
@@ -934,6 +928,14 @@ internal sealed class TextField : FlatControl
         DesignHeight = 34;
     }
 
+    /// <summary>The caret sits in the inner box, so that is where a screen reader looks for the name.</summary>
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    public new string? AccessibleName
+    {
+        get => _box.AccessibleName;
+        set => _box.AccessibleName = base.AccessibleName = value;
+    }
+
     /// <summary>Key presses inside the field, so a host can act on Enter.</summary>
     public event KeyEventHandler? Accepted;
 
@@ -1016,10 +1018,10 @@ internal sealed class TextField : FlatControl
         }
     }
 
-    protected override void OnClick(EventArgs e)
+    protected override void Press(EventArgs e)
     {
         FocusInput();
-        base.OnClick(e);
+        base.Press(e);
     }
 
     protected override void OnPaint(PaintEventArgs e)
@@ -1034,7 +1036,7 @@ internal sealed class TextField : FlatControl
         using var fill = new SolidBrush(Theme.Surface);
         g.FillPath(fill, path);
 
-        using var border = new Pen(_box.Focused ? Theme.Accent : Hovered ? Theme.TextMuted : Theme.Border);
+        using var border = new Pen(_box.Focused ? Theme.Accent : Hovered ? Theme.Text : Theme.TextMuted);
         g.DrawPath(border, path);
     }
 }
@@ -1079,6 +1081,9 @@ internal sealed class ToggleSwitch : FlatControl
     {
         DesignSize = new Size(38, 22);
         AccessibleRole = AccessibleRole.CheckButton;
+
+        // Otherwise the second of two quick clicks arrives as a double click and is lost.
+        SetStyle(ControlStyles.StandardDoubleClick, false);
     }
 
     public event EventHandler? CheckedChanged;
@@ -1102,7 +1107,7 @@ internal sealed class ToggleSwitch : FlatControl
     /// <summary>Reports the on/off state, which a bare custom control does not expose.</summary>
     protected override AccessibleObject CreateAccessibilityInstance() => new SwitchAccessibleObject(this);
 
-    private sealed class SwitchAccessibleObject : ControlAccessibleObject
+    private sealed class SwitchAccessibleObject : FlatAccessibleObject
     {
         public SwitchAccessibleObject(ToggleSwitch owner) : base(owner)
         {
@@ -1112,13 +1117,13 @@ internal sealed class ToggleSwitch : FlatControl
             base.State | (((ToggleSwitch)Owner!).Checked ? AccessibleStates.Checked : AccessibleStates.None);
     }
 
-    protected override void OnClick(EventArgs e)
+    protected override void Press(EventArgs e)
     {
         _checked = !_checked;
         Invalidate();
         AccessibilityNotifyClients(AccessibleEvents.StateChange, -1);
         CheckedChanged?.Invoke(this, EventArgs.Empty);
-        base.OnClick(e);
+        base.Press(e);
     }
 
     protected override void OnPaint(PaintEventArgs e)
@@ -1131,7 +1136,7 @@ internal sealed class ToggleSwitch : FlatControl
         using GraphicsPath path = Theme.RoundedRectangle(bounds, Height / 2f);
 
         Color track = _checked ? Theme.Accent : Theme.Neutral;
-        using (var brush = new SolidBrush(Hovered ? Theme.Blend(track, Color.White, 0.12) : track))
+        using (var brush = new SolidBrush(Hovered ? Theme.Blend(track, Theme.Knob, 0.12) : track))
         {
             g.FillPath(brush, path);
         }
@@ -1141,7 +1146,7 @@ internal sealed class ToggleSwitch : FlatControl
         float inset = this.Scaled(3);
         float knob = Height - (inset * 2);
         float x = _checked ? Width - knob - inset : inset;
-        using var knobBrush = new SolidBrush(Color.White);
+        using var knobBrush = new SolidBrush(Theme.Knob);
         g.FillEllipse(knobBrush, x, inset, knob, knob);
     }
 }
@@ -1537,7 +1542,7 @@ internal sealed class PillButton : FlatControl
     [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     public Color Fill { get; set; } = Theme.AccentSoft;
 
-    /// <summary>Solid accent fill with a white label: the one action a panel leads with.</summary>
+    /// <summary>Solid accent fill with a contrasting label: the one action a panel leads with.</summary>
     [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     public bool Primary
     {
@@ -1546,7 +1551,7 @@ internal sealed class PillButton : FlatControl
         {
             _primary = value;
             Fill = value ? Theme.Accent : Theme.AccentSoft;
-            ForeColor = value ? Color.White : Theme.Accent;
+            ForeColor = value ? Theme.OnAccent : Theme.Accent;
             Invalidate();
         }
     }
@@ -1614,7 +1619,7 @@ internal sealed class PillButton : FlatControl
         var bounds = new Rectangle(0, 0, Width, Height);
         using GraphicsPath path = Theme.RoundedRectangle(bounds, Radius);
 
-        Color fill = !Enabled ? Theme.NeutralSoft : Hovered ? Theme.Blend(Fill, Color.White, 0.12) : Fill;
+        Color fill = !Enabled ? Theme.NeutralSoft : Hovered ? Theme.Blend(Fill, Theme.Contrast ? Theme.Background : Color.White, 0.12) : Fill;
         using (var brush = new SolidBrush(Pressed ? Theme.Scale(fill, 0.92) : fill))
         {
             g.FillPath(brush, path);
@@ -1622,8 +1627,8 @@ internal sealed class PillButton : FlatControl
 
         DrawFocusRing(g, path);
 
-        TextRenderer.DrawText(g, Text, Font, ClientRectangle, Enabled ? ForeColor : Theme.TextMuted,
-            TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+        TextRenderer.DrawText(g, Text, Font, ClientRectangle, Enabled ? ForeColor : Theme.Disabled,
+            TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
     }
 }
 
@@ -1968,7 +1973,7 @@ internal sealed class Slider : FlatControl
         });
 
         var knob = new RectangleF(centre - (Knob / 2f), (Height - Knob) / 2f, Knob, Knob);
-        using (var brush = new SolidBrush(Color.White))
+        using (var brush = new SolidBrush(Theme.Knob))
         {
             g.FillEllipse(brush, knob);
         }
@@ -1981,7 +1986,7 @@ internal sealed class Slider : FlatControl
         if (Focused && ShowFocusCues)
         {
             float ringGrow = this.ScaledF(2f);
-            using var ring = new Pen(Color.FromArgb(130, Theme.Accent), ringGrow);
+            using var ring = new Pen(Theme.Accent, ringGrow);
             g.DrawEllipse(ring, RectangleF.Inflate(knob, ringGrow, ringGrow));
         }
     }
@@ -2269,7 +2274,7 @@ internal sealed class ThemedTip : IDisposable
         _delay.Tick += (_, _) =>
         {
             _delay.Stop();
-            if (_hovered is { IsDisposed: false, Visible: true } control && _texts.TryGetValue(control, out string? text))
+            if (_hovered is { IsDisposed: false, Visible: true } control && _texts.TryGetValue(control, out string? text) && text.Length > 0)
             {
                 Point at = control.PointToClient(Cursor.Position);
                 Show(text, control, at.X + control.Scaled(12), at.Y + control.Scaled(20), 5000);
@@ -2285,6 +2290,7 @@ internal sealed class ThemedTip : IDisposable
         };
     }
 
+    /// <summary>An empty text switches the tip off again.</summary>
     public void SetToolTip(Control control, string text)
     {
         if (!_texts.ContainsKey(control))
@@ -2451,7 +2457,7 @@ internal sealed class ThemedTip : IDisposable
             Font = owner.Font;
             BackColor = Theme.Surface;
 
-            Size measured = TextRenderer.MeasureText(text, Font);
+            Size measured = TextRenderer.MeasureText(text, Font, Size.Empty, TextFormatFlags.NoPrefix);
             var size = new Size(measured.Width + owner.Scaled(12), measured.Height + owner.Scaled(8));
             Rectangle area = Screen.FromPoint(screen).WorkingArea;
             var bounds = new Rectangle(

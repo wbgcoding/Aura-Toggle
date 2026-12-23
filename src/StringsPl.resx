@@ -155,6 +155,15 @@
   <data name="SettingsAccessibleName" xml:space="preserve">
     <value>Ustawienia</value>
   </data>
+  <data name="SettingsGroupWindow" xml:space="preserve">
+    <value>Okno</value>
+  </data>
+  <data name="SettingsGroupStart" xml:space="preserve">
+    <value>Uruchamianie</value>
+  </data>
+  <data name="SettingsGroupGeneral" xml:space="preserve">
+    <value>Ogólne</value>
+  </data>
   <data name="SettingAutoStart" xml:space="preserve">
     <value>Uruchamiaj z Windows</value>
   </data>

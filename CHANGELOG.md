@@ -9,12 +9,20 @@ All notable changes to this project are documented here. The format follows
 ### Changed
 
 - Every text uses one name per thing: "Aura controller" and "preset" in the window, the error messages, the setup and the README, in all ten languages
+- The settings panel is grouped into Window, Startup and General, with every selection beside its label
+- Small grey text, the labels on blue and red buttons, text field borders and the keyboard focus ring stand out more clearly in both themes
+- The app follows the contrast themes of Windows
 
 ### Fixed
 
 - Uninstalling keeps the autostart entry of a portable copy, also on an install that was ticked to start with Windows or upgraded from an earlier setup
 - Replacing an install in another folder keeps a portable copy's autostart entry and its Task Manager state, also when that install came from setup 1.6.0 to 1.7.3
 - A portable build no longer leaves the checksum file of an earlier full build next to the new exe
+- Changing the brightness of the whole board no longer lights a channel that was switched off on its own while a preset is active
+- A shortcut of Shift and a letter, digit or Space is no longer accepted, since it would swallow ordinary typing in every program
+- Switches and buttons react to the left mouse button only, and screen readers can press them
+- The setup no longer takes a .NET runtime in the user's own profile for a usable one, which left an app that could not start
+- Uninstalling finds the settings of the original user also when their account name has accented letters
 
 ## [1.7.3] - 2026-11-25
 

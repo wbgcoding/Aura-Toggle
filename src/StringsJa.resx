@@ -155,6 +155,15 @@
   <data name="SettingsAccessibleName" xml:space="preserve">
     <value>設定</value>
   </data>
+  <data name="SettingsGroupWindow" xml:space="preserve">
+    <value>ウィンドウ</value>
+  </data>
+  <data name="SettingsGroupStart" xml:space="preserve">
+    <value>起動</value>
+  </data>
+  <data name="SettingsGroupGeneral" xml:space="preserve">
+    <value>全般</value>
+  </data>
   <data name="SettingAutoStart" xml:space="preserve">
     <value>Windowsと同時に起動</value>
   </data>

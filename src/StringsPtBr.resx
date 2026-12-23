@@ -155,6 +155,15 @@
   <data name="SettingsAccessibleName" xml:space="preserve">
     <value>Configurações</value>
   </data>
+  <data name="SettingsGroupWindow" xml:space="preserve">
+    <value>Janela</value>
+  </data>
+  <data name="SettingsGroupStart" xml:space="preserve">
+    <value>Inicialização</value>
+  </data>
+  <data name="SettingsGroupGeneral" xml:space="preserve">
+    <value>Geral</value>
+  </data>
   <data name="SettingAutoStart" xml:space="preserve">
     <value>Iniciar com o Windows</value>
   </data>

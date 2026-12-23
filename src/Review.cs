@@ -894,7 +894,7 @@ internal static partial class Program
         WriteLine("Review surfaces (-review <id> [scale%]):");
         WriteLine("  settings  error  editor  rename  layout  gear  tip  preview  follow  engine  perf");
         WriteLine("");
-        WriteLine("Shot surfaces (-shot [id|group ...] [scale=100,150] [lang=en,de] [out=<folder>]):");
+        WriteLine("Shot surfaces (-shot [id|group ...] [scale=100,150] [lang=en,de] [theme=system|light|dark|contrast] [out=<folder>]):");
         foreach ((string id, string description) in ShotSurfaces)
         {
             WriteLine(Row(id, description));
@@ -1011,6 +1011,7 @@ internal static partial class Program
         List<int> scales = new() { 100, 150 };
         List<string> languages = new() { "en", "de" };
         string? outDir = null;
+        string theme = "system";
 
         foreach (string raw in args)
         {
@@ -1028,10 +1029,17 @@ internal static partial class Program
             }
             else if (lower.StartsWith("lang=", StringComparison.Ordinal))
             {
-                languages = lower["lang=".Length..]
-                    .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-                    .Where(code => Strings.Codes.Contains(code))
-                    .ToList();
+                string[] wanted = lower["lang=".Length..]
+                    .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+                languages = Strings.Codes.Where(code => wanted.Contains(code.ToLowerInvariant())).ToList();
+                if (languages.Count != wanted.Distinct().Count())
+                {
+                    languages.Clear(); // an unknown code: answered below with the list of known ones
+                }
+            }
+            else if (lower is "theme=system" or "theme=light" or "theme=dark" or "theme=contrast")
+            {
+                theme = lower["theme=".Length..];
             }
             else if (lower.StartsWith("out=", StringComparison.Ordinal))
             {
@@ -1082,7 +1090,7 @@ internal static partial class Program
 
                     var start = new System.Diagnostics.ProcessStartInfo(exe) { UseShellExecute = false };
                     foreach (string part in new[]
-                             { "-shot", "--one", id, scale.ToString(CultureInfo.InvariantCulture), language, file })
+                             { "-shot", "--one", id, scale.ToString(CultureInfo.InvariantCulture), language, file, theme })
                     {
                         start.ArgumentList.Add(part);
                     }
@@ -1145,9 +1153,17 @@ internal static partial class Program
         Strings.Override = args[4];
         string file = args[5];
 
+        string theme = args.Length > 6 ? args[6] : "system";
+        Theme.ContrastForReview = theme == "contrast";
+
         ApplicationConfiguration.Initialize();
 #pragma warning disable WFO5001 // colour mode support is still marked experimental
-        Application.SetColorMode(SystemColorMode.System);
+        Application.SetColorMode(theme switch
+        {
+            "light" => SystemColorMode.Classic,
+            "dark" or "contrast" => SystemColorMode.Dark,
+            _ => SystemColorMode.System,
+        });
 #pragma warning restore WFO5001
 
         int result = 1;

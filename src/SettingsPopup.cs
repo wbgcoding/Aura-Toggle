@@ -28,8 +28,8 @@ internal sealed class SettingsPopup : PopupForm
     private readonly ArmedButton _resetArm;
     private readonly Label _startActionLabel;
     private readonly Label _closeAfterStartLabel;
-    private readonly Label _closeNote;
     private readonly Layout _layout;
+    private readonly ThemedTip _tips = new();
 
     private bool _childOpen;
     private bool _recordingHotkey;
@@ -97,41 +97,34 @@ internal sealed class SettingsPopup : PopupForm
             _layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         }
 
-        AddSwitch(0, () => Strings.SettingMinimiseOnClose, _minimiseOnClose, settings.MinimiseOnClose);
-        AddSwitch(1, () => Strings.SettingAlwaysOnTop, _alwaysOnTop, settings.AlwaysOnTop);
-        AddSwitch(2, () => Strings.SettingAnimate, _animate, settings.Animate);
+        AddHeading(0, () => Strings.SettingsGroupWindow);
+        AddSwitch(1, () => Strings.SettingMinimiseOnClose, _minimiseOnClose, settings.MinimiseOnClose);
+        AddSwitch(2, () => Strings.SettingAlwaysOnTop, _alwaysOnTop, settings.AlwaysOnTop);
+        AddSwitch(3, () => Strings.SettingAnimate, _animate, settings.Animate);
 
-        AddSwitch(3, () => Strings.SettingHotkey, _hotkeyEnabled, settings.HotkeyEnabled);
-        AddButton(4, _hotkeyRecord, HotkeyText(_pendingHotkey), Theme.NeutralSoft, Theme.Text);
-        _hotkeyRecord.Visible = settings.HotkeyEnabled;
-        _hotkeyHint = AddLabel(5, () => Strings.SettingHotkeyConflict);
-        _hotkeyHint.ForeColor = Theme.Danger;
-        _hotkeyHint.Visible = false;
-        _metrics.Add(() => _hotkeyHint.MaximumSize = new Size(this.Scaled(250), 0));
-
-        AddSwitch(6, () => Strings.SettingAutoStart, _autoStart, AuraSettings.AutoStart);
-        _startActionLabel = AddLabel(7, () => Strings.SettingStartAction);
+        AddHeading(4, () => Strings.SettingsGroupStart);
+        AddSwitch(5, () => Strings.SettingAutoStart, _autoStart, AuraSettings.AutoStart);
         // The built-in effects are applied in the colour the board was last given, so that is
         // the colour their icons are drawn in: the default white vanishes on the light panel.
         AuraState current = AuraState.Load();
         _startAction.Colour = Color.FromArgb(current.Red, current.Green, current.Blue);
-        AddSelect(8, _startAction, () => Strings.SettingStartAction, StartActions(), settings.StartAction);
-        _closeAfterStartLabel = AddSwitch(9, () => Strings.SettingCloseAfterStart, _closeAfterStart, settings.CloseAfterStart);
-
-        // A muted line under the switch, only while it and the hotkey are both on: a copy that
-        // closes after setting the lighting is not around to receive the key.
-        _closeNote = AddLabel(10, () => Strings.SettingCloseAfterStartHotkeyNote);
-        _metrics.Add(() =>
-        {
-            _closeNote.Margin = new Padding(this.Scaled(2), 0, 0, this.Scaled(4));
-            _closeNote.MaximumSize = new Size(this.Scaled(250), 0);
-        });
+        _startActionLabel = AddSelect(6, _startAction, () => Strings.SettingStartAction, StartActions(),
+            settings.StartAction, indent: 1);
+        _closeAfterStartLabel = AddSwitch(7, () => Strings.SettingCloseAfterStart, _closeAfterStart,
+            settings.CloseAfterStart, indent: 2);
         UpdateStartActionVisibility();
 
-        AddLabel(11, () => Strings.SettingLanguage);
-        AddSelect(12, _language, () => Strings.SettingLanguage, Languages(), settings.Language);
+        AddHeading(8, () => Strings.SettingsGroupGeneral);
+        AddSelect(9, _language, () => Strings.SettingLanguage, Languages(), settings.Language);
+        _metrics.Add(FitSelects);
+        AddSwitch(10, () => Strings.SettingHotkey, _hotkeyEnabled, settings.HotkeyEnabled);
+        AddButton(11, _hotkeyRecord, HotkeyText(_pendingHotkey), Theme.NeutralSoft, Theme.Text, indent: 1);
+        _hotkeyRecord.Visible = settings.HotkeyEnabled;
+        _hotkeyHint = AddNote(12, () => Strings.SettingHotkeyConflict);
+        _hotkeyHint.ForeColor = Theme.Danger;
+        _hotkeyHint.Visible = false;
 
-        AddButton(13, _reset, Strings.SettingReset, Theme.NeutralSoft, Theme.Danger);
+        AddButton(13, _reset, Strings.SettingReset, Theme.NeutralSoft, Theme.Danger, above: 14);
 
         Controls.Add(_layout);
 
@@ -231,7 +224,13 @@ internal sealed class SettingsPopup : PopupForm
             (_startAction.Selected?.Key ?? AuraSettings.StartActionNone) != AuraSettings.StartActionNone;
         _closeAfterStartLabel.Visible = closeApplies;
         _closeAfterStart.Visible = closeApplies;
-        _closeNote.Visible = closeApplies && _closeAfterStart.Checked && _hotkeyEnabled.Checked;
+
+        // A copy that closes after setting the lighting is not around to receive the hotkey. Said
+        // on the switch that causes it, and only while there is a hotkey to lose.
+        string note = _hotkeyEnabled.Checked ? Strings.SettingCloseAfterStartHotkeyNote : "";
+        _tips.SetToolTip(_closeAfterStartLabel, note);
+        _tips.SetToolTip(_closeAfterStart, note);
+        _closeAfterStart.AccessibleDescription = note;
     }
 
     public AuraSettings Settings { get; private set; }
@@ -283,7 +282,18 @@ internal sealed class SettingsPopup : PopupForm
     /// </summary>
     private readonly List<Action> _relocalise = new();
 
-    private Label AddLabel(int row, Func<string> text)
+    private const int IndentAt96 = 14;
+
+    /// <summary>Names the group of rows below it.</summary>
+    private void AddHeading(int row, Func<string> text)
+    {
+        Label heading = AddNote(row, text);
+        heading.Font = Theme.Subheading;
+        heading.ForeColor = Theme.Text;
+        _metrics.Add(() => heading.Margin = new Padding(0, this.Scaled(row == 0 ? 0 : 12), 0, this.Scaled(4)));
+    }
+
+    private Label AddNote(int row, Func<string> text)
     {
         var label = new Label
         {
@@ -293,7 +303,11 @@ internal sealed class SettingsPopup : PopupForm
             BackColor = Theme.Surface,
         };
 
-        _metrics.Add(() => label.Margin = new Padding(this.Scaled(2), this.Scaled(10), 0, this.Scaled(4)));
+        _metrics.Add(() =>
+        {
+            label.Margin = new Padding(this.Scaled(2), this.Scaled(6), 0, 0);
+            label.MaximumSize = new Size(this.Scaled(300), 0);
+        });
         _relocalise.Add(() => label.Text = text());
 
         _layout.Controls.Add(label, 0, row);
@@ -301,16 +315,37 @@ internal sealed class SettingsPopup : PopupForm
         return label;
     }
 
-    private void AddSelect(int row, Select select, Func<string> name, IEnumerable<SelectItem> items, string selected)
+    /// <param name="indent">How many rows this one depends on, each a step to the right.</param>
+    private Label AddRowLabel(int row, Func<string> text, int indent)
     {
-        select.Dock = DockStyle.Top;
+        var label = new Label
+        {
+            AutoSize = true,
+            Anchor = AnchorStyles.Left,
+            Text = text(),
+            ForeColor = Theme.Text,
+            BackColor = Theme.Surface,
+        };
+
+        _metrics.Add(() => label.Margin =
+            new Padding(this.Scaled(2 + (indent * IndentAt96)), this.Scaled(5), 0, this.Scaled(5)));
+        _relocalise.Add(() => label.Text = text());
+        _layout.Controls.Add(label, 0, row);
+        return label;
+    }
+
+    private Label AddSelect(int row, Select select, Func<string> name, IEnumerable<SelectItem> items, string selected,
+        int indent = 0)
+    {
+        Label label = AddRowLabel(row, name, indent);
+
+        select.Anchor = AnchorStyles.Right;
         select.DesignHeight = 30;
-        select.Margin = new Padding(0);
+        _metrics.Add(() => select.Margin = new Padding(this.Scaled(10), this.Scaled(3), 0, this.Scaled(3)));
         select.BackColor = Theme.Surface;
 
-        // Its label is a separate control on the row above, so the drop down has to carry the
-        // text itself or a screen reader announces an unnamed combo box: same reasoning as
-        // AddSwitch below.
+        // Its label is a separate control, so the drop down has to carry the text itself or a
+        // screen reader announces an unnamed combo box: same reasoning as AddSwitch below.
         select.AccessibleName = name();
         _relocalise.Add(() => select.AccessibleName = name());
         select.SetItems(items);
@@ -323,51 +358,52 @@ internal sealed class SettingsPopup : PopupForm
             Activate();
         };
 
-        _layout.Controls.Add(select, 0, row);
-        _layout.SetColumnSpan(select, 2);
+        _layout.Controls.Add(select, 1, row);
+        return label;
     }
 
-    private Label AddSwitch(int row, Func<string> text, ToggleSwitch toggle, bool value)
+    /// <summary>
+    /// Both drop downs share one width, wide enough for every built-in name in the language shown.
+    /// Only a long preset name is shortened, and its list still opens wide enough to read it.
+    /// </summary>
+    private void FitSelects()
     {
-        var label = new Label
+        int widest = Math.Max(_startAction.PreferredWidthForItems(), _language.PreferredWidthForItems(withIcon: false));
+        int width = Math.Clamp(widest, this.Scaled(158), this.Scaled(230));
+        foreach (Select select in new[] { _startAction, _language })
         {
-            AutoSize = true,
-            Text = text(),
-            ForeColor = Theme.Text,
-            BackColor = Theme.Surface,
-        };
+            select.Width = width;
+            select.PopupWidth = select.PreferredPopupWidth();
+        }
+    }
+
+    private Label AddSwitch(int row, Func<string> text, ToggleSwitch toggle, bool value, int indent = 0)
+    {
+        Label label = AddRowLabel(row, text, indent);
 
         toggle.Checked = value;
         toggle.BackColor = Theme.Surface;
-
-        _metrics.Add(() =>
-        {
-            label.Margin = new Padding(this.Scaled(2), this.Scaled(5), 0, this.Scaled(5));
-            toggle.Margin = new Padding(this.Scaled(10), this.Scaled(2), 0, this.Scaled(2));
-        });
+        toggle.Anchor = AnchorStyles.Right;
+        _metrics.Add(() => toggle.Margin = new Padding(this.Scaled(10), this.Scaled(2), 0, this.Scaled(2)));
 
         // The switch and its label are separate controls, so the switch has to carry the text
         // itself or a screen reader announces an unnamed checkbox.
         toggle.AccessibleName = text();
-        _relocalise.Add(() =>
-        {
-            label.Text = text();
-            toggle.AccessibleName = text();
-        });
-
-        _layout.Controls.Add(label, 0, row);
+        _relocalise.Add(() => toggle.AccessibleName = text());
         _layout.Controls.Add(toggle, 1, row);
         return label;
     }
 
-    private void AddButton(int row, PillButton button, string text, Color fill, Color fore)
+    private void AddButton(int row, PillButton button, string text, Color fill, Color fore, int indent = 0,
+        int above = 4)
     {
         button.Text = text;
         button.Fill = fill;
         button.ForeColor = fore;
         button.Dock = DockStyle.Top;
         button.DesignHeight = 30;
-        _metrics.Add(() => button.Margin = new Padding(0, this.Scaled(8), 0, 0));
+        _metrics.Add(() => button.Margin =
+            new Padding(this.Scaled(2 + (indent * IndentAt96)), this.Scaled(above), 0, 0));
 
         _layout.Controls.Add(button, 0, row);
         _layout.SetColumnSpan(button, 2);
@@ -423,6 +459,9 @@ internal sealed class SettingsPopup : PopupForm
         {
             // What could be deleted is gone and the window has picked that up; the user hears
             // about the rest instead of finding out later.
+            // The switches still show the old values and each writes all of them back, so none
+            // may be touched until the panel closes together with the message.
+            Enabled = false;
             ShowResetError(Strings.ErrorResetIncomplete);
             return;
         }
@@ -462,8 +501,6 @@ internal sealed class SettingsPopup : PopupForm
         _recordingHotkey = false;
         _hotkeyRecord.Text = HotkeyText(_pendingHotkey);
     }
-
-    private static bool IsModifierOnly(Keys key) => HotKey.IsModifierKey((int)key);
 
     /// <summary>"Ctrl+Alt+L": Win is packed and recognised like the others, but not offered by
     /// the recorder: Windows itself intercepts most Win combinations before a WinForms KeyDown
@@ -585,6 +622,7 @@ internal sealed class SettingsPopup : PopupForm
         _language.SetItems(Languages());
         _language.ShowSelection(selectedLanguage);
 
+        FitSelects();
         FitToContent();
     }
 
@@ -732,12 +770,12 @@ internal sealed class SettingsPopup : PopupForm
                 return;
             }
 
-            // A hotkey needs at least one modifier (without one it would swallow ordinary
-            // typing everywhere else in Windows), so a bare key press is not enough on its own,
-            // and a modifier on its own just keeps waiting for the key that goes with it.
+            // A hotkey must not swallow ordinary typing everywhere else in Windows, so a bare key
+            // or a capital letter is not enough, and a modifier on its own just keeps waiting for
+            // the key that goes with it.
             int modifiers = (e.Control ? HotKey.ModControl : 0) | (e.Alt ? HotKey.ModAlt : 0) |
                 (e.Shift ? HotKey.ModShift : 0);
-            if (IsModifierOnly(e.KeyCode) || modifiers == 0)
+            if (!HotKey.IsUsable(modifiers, (int)e.KeyCode))
             {
                 return;
             }
@@ -763,6 +801,7 @@ internal sealed class SettingsPopup : PopupForm
         if (disposing)
         {
             _resetArm.Dispose();
+            _tips.Dispose();
         }
 
         base.Dispose(disposing);

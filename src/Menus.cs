@@ -158,7 +158,7 @@ internal sealed class MenuRenderer : ToolStripProfessionalRenderer
 
     protected override void OnRenderItemText(ToolStripItemTextRenderEventArgs e)
     {
-        e.TextColor = e.Item?.Enabled == true ? Theme.Text : Theme.TextMuted;
+        e.TextColor = e.Item?.Enabled == true ? Theme.Text : Theme.Disabled;
         base.OnRenderItemText(e);
     }
 

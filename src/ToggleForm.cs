@@ -73,6 +73,7 @@ internal sealed partial class ToggleForm : Form
 
     /// <summary>WM_SETTINGCHANGE, which is how a light or dark theme switch arrives.</summary>
     private const int SettingChange = 0x001A;
+    private const int SystemColourChange = 0x0015;
 
     /// <summary>WM_WINDOWPOSCHANGING, and the flags it carries that matter for
     /// <see cref="DropForeignFrameRefresh"/>.</summary>
@@ -164,7 +165,7 @@ internal sealed partial class ToggleForm : Form
     /// <summary>The error dialog on screen, if any: a second failure brings it forward instead of stacking another.</summary>
     private ErrorDialog? _errorDialog;
     private bool _exiting;
-    private bool _dark = Theme.Dark;
+    private Color[] _palette = Theme.Palette;
     private long _themeEchoUntil;
     private CancellationTokenSource? _identifyCts;
 
@@ -1926,12 +1927,18 @@ internal sealed partial class ToggleForm : Form
             // after it is dropped: see DropForeignFrameRefresh. FollowSystemTheme above still
             // looks again once the message loop is back, in case the setting lands late.
             Theme.Forget();
-            if (Theme.Dark == _dark)
+            if (Theme.Palette.SequenceEqual(_palette))
             {
                 Trace("theme broadcast ignored, theme unchanged");
                 _themeEchoUntil = Environment.TickCount64 + ThemeEchoMs;
                 return;
             }
+        }
+
+        // A contrast theme switched on, off or for another one changes the system colours.
+        if (m.Msg == SystemColourChange && !IsDisposed)
+        {
+            BeginInvoke(FollowSystemTheme);
         }
 
         // Always the whole board, regardless of what is selected in the window: the hotkey is a
@@ -1967,19 +1974,20 @@ internal sealed partial class ToggleForm : Form
     private void FollowSystemTheme()
     {
         Theme.Forget();
-        if (_dark == Theme.Dark)
+        Color[] before = _palette;
+        if (before.SequenceEqual(Theme.Palette))
         {
             // Something else about the colour scheme changed: the accent colour, say.
             return;
         }
 
-        _dark = Theme.Dark;
-        Theme.Retint(this);
+        _palette = Theme.Palette;
+        Theme.Retint(this, before);
 
         // An error shown without an owner is not among this window's owned forms.
         foreach (ErrorDialog dialog in Application.OpenForms.OfType<ErrorDialog>().Where(d => d.Owner == null).ToList())
         {
-            Theme.Retint(dialog);
+            Theme.Retint(dialog, before);
             if (dialog.IsHandleCreated)
             {
                 Theme.TintTitleBar(dialog.Handle);

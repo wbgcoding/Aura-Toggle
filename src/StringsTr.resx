@@ -155,6 +155,15 @@
   <data name="SettingsAccessibleName" xml:space="preserve">
     <value>Ayarlar</value>
   </data>
+  <data name="SettingsGroupWindow" xml:space="preserve">
+    <value>Pencere</value>
+  </data>
+  <data name="SettingsGroupStart" xml:space="preserve">
+    <value>Başlangıç</value>
+  </data>
+  <data name="SettingsGroupGeneral" xml:space="preserve">
+    <value>Genel</value>
+  </data>
   <data name="SettingAutoStart" xml:space="preserve">
     <value>Windows ile başlat</value>
   </data>

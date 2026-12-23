@@ -60,7 +60,7 @@ internal sealed class Select : FlatControl
     /// <summary>The closed control paints its choice by hand, so it has to hand the text over as its value.</summary>
     protected override AccessibleObject CreateAccessibilityInstance() => new SelectAccessibleObject(this);
 
-    private sealed class SelectAccessibleObject : ControlAccessibleObject
+    private sealed class SelectAccessibleObject : FlatAccessibleObject
     {
         public SelectAccessibleObject(Select owner) : base(owner)
         {
@@ -299,9 +299,9 @@ internal sealed class Select : FlatControl
         _closeOnClick = false;
     }
 
-    protected override void OnClick(EventArgs e)
+    protected override void Press(EventArgs e)
     {
-        base.OnClick(e);
+        base.Press(e);
 
         if (_closeOnClick)
         {
@@ -405,8 +405,8 @@ internal sealed class Select : FlatControl
         }
 
         var text = new Rectangle(left, 0, Math.Max(0, Width - left - this.Scaled(ChevronRoom)), Height);
-        TextRenderer.DrawText(g, Selected?.Text ?? "", Font, text, Enabled ? Theme.Text : Theme.TextMuted,
-            TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
+        TextRenderer.DrawText(g, Selected?.Text ?? "", Font, text, Enabled ? Theme.Text : Theme.Disabled,
+            TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
 
         PaintChevron(g, new Point(Width - this.Scaled(16), Height / 2), Theme.TextMuted);
     }
@@ -592,7 +592,7 @@ internal sealed class SelectPopup : PopupForm
             int right = item.Editable ? (Scale(ButtonAt96) * 3) + (Scale(ButtonGapAt96) * 2) + Scale(InsetAt96)
                 : item.Renamable ? Scale(ButtonAt96) + Scale(InsetAt96)
                 : Scale(InsetAt96);
-            widest = Math.Max(widest, left + TextRenderer.MeasureText(item.Text, font).Width + right);
+            widest = Math.Max(widest, left + Theme.MeasuredWidth(item.Text, font) + right);
         }
 
         return widest + (Scale(InsetAt96) * 2);
@@ -1285,7 +1285,7 @@ internal sealed class SelectPopup : PopupForm
             var text = new Rectangle(left, row.Y, Math.Max(0, row.Right - left - buttons), _rowHeight);
             TextRenderer.DrawText(g, confirming ? Strings.CustomPresetConfirmDelete : item.Text, Font, text,
                 confirming ? Theme.Danger : item.IsAction ? Theme.Accent : item.IsHint ? Theme.TextMuted : Theme.Text,
-                TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
+                TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
 
             if (confirming)
             {

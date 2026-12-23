@@ -49,7 +49,7 @@ internal static class Theme
     /// control's current colour is enough to tell which role it was given, which is what lets
     /// a whole window be re-coloured after Windows switches theme.
     /// </summary>
-    private enum Role
+    internal enum Role
     {
         Background,
         Surface,
@@ -62,9 +62,13 @@ internal static class Theme
         Neutral,
         NeutralSoft,
         Danger,
+
+        // Last on purpose: in the light theme it is the same white as Surface, and a fill has to
+        // find Surface first.
+        OnAccent,
     }
 
-    private static readonly Color[] DarkPalette =
+    internal static readonly Color[] DarkPalette =
     {
         Color.FromArgb(32, 33, 36),    // Background
         Color.FromArgb(45, 47, 51),    // Surface
@@ -77,34 +81,94 @@ internal static class Theme
         Color.FromArgb(68, 71, 77),    // Neutral
         Color.FromArgb(61, 64, 70),    // NeutralSoft: lighter than Surface/SurfaceHover so a
                                        // filled button stays visible against the popup background
-        Color.FromArgb(255, 116, 108), // Danger
+        Color.FromArgb(255, 150, 143), // Danger
+        Color.FromArgb(14, 20, 32),    // OnAccent: white on this blue would only reach 2.9:1
     };
 
-    private static readonly Color[] LightPalette =
+    internal static readonly Color[] LightPalette =
     {
         Color.FromArgb(250, 250, 251), // Background
         Color.White,                   // Surface
         Color.FromArgb(243, 244, 246), // SurfaceHover
         Color.FromArgb(222, 225, 230), // Border
         Color.FromArgb(24, 26, 31),    // Text
-        Color.FromArgb(115, 122, 133), // TextMuted
+        Color.FromArgb(94, 101, 112),  // TextMuted
         Color.FromArgb(37, 99, 235),   // Accent
         Color.FromArgb(234, 240, 254), // AccentSoft
         Color.FromArgb(140, 147, 158), // Neutral
         Color.FromArgb(227, 229, 233), // NeutralSoft
-        Color.FromArgb(198, 40, 40),   // Danger
+        Color.FromArgb(192, 36, 36),   // Danger
+        Color.White,                   // OnAccent
     };
+
+    /// <summary>
+    /// The palette for a Windows contrast theme: the user's own colours and nothing else, apart
+    /// from the marks behind a chosen row, which are mixed from two of them. Roles that share a
+    /// colour differ in the last bits of blue, invisible to the eye, so that each can still be
+    /// told apart when the window is re-coloured on the way back.
+    /// </summary>
+    internal static Color[] ContrastPalette(Color window, Color text, Color highlight, Color onHighlight)
+    {
+        static Color Mark(Color colour, int bits) => Color.FromArgb(colour.R, colour.G, colour.B ^ bits);
+
+        return new[]
+        {
+            Mark(window, 0),                     // Background
+            Mark(window, 1),                     // Surface
+            Mark(Blend(window, highlight, 0.15), 0), // SurfaceHover
+            Mark(text, 1),                       // Border
+            Mark(text, 0),                       // Text
+            Mark(text, 2),                       // TextMuted
+            Mark(highlight, 0),                  // Accent
+            Mark(Blend(window, highlight, 0.25), 1), // AccentSoft
+            Mark(text, 3),                       // Neutral
+            Mark(Blend(window, text, 0.15), 2),  // NeutralSoft
+            Mark(text, 4),                       // Danger
+            Mark(onHighlight, 0),                // OnAccent
+        };
+    }
+
+#if REVIEW
+    /// <summary>Surface tool only: shows the contrast palette without switching Windows over.</summary>
+    internal static bool ContrastForReview { private get; set; }
+#else
+    private const bool ContrastForReview = false;
+#endif
+
+    /// <summary>Whether a Windows contrast theme is on.</summary>
+    public static bool Contrast => SystemInformation.HighContrast || ContrastForReview;
+
+    private static Color[] ChoosePalette()
+    {
+#if REVIEW
+        if (ContrastForReview)
+        {
+            return ContrastPalette(Color.Black, Color.White, Color.FromArgb(26, 235, 255), Color.Black);
+        }
+#endif
+
+        return SystemInformation.HighContrast
+            ? ContrastPalette(SystemColors.Window, SystemColors.WindowText, SystemColors.Highlight,
+                SystemColors.HighlightText)
+            : SystemDark() ? DarkPalette : LightPalette;
+    }
 
     /// <summary>
     /// The roles a text colour may hold. White is the light theme's surface and also the label
     /// of a filled accent button, so translating a foreground has to stay out of the fills.
     /// </summary>
-    private static readonly Role[] InkRoles = { Role.Text, Role.TextMuted, Role.Accent, Role.Danger };
+    private static readonly Role[] InkRoles = 
+    {
+        Role.Text, Role.TextMuted, Role.Accent, Role.Danger, Role.OnAccent,
+    };
 
     // Asked once and then remembered: every custom control reads this on every repaint, and the
     // Windows setting behind it only changes when Forget() is called from the window that heard
     // the system say so.
-    private static bool? _dark;
+    private static Color[]? _palette;
+
+    /// <summary>The palette the windows are being re-coloured from, while <see cref="Retint(Form, Color[])"/> runs.</summary>
+    private static Color[]? _leaving;
 
     /// <summary>
     /// The fonts this window uses, shared rather than created per control: a font per popup
@@ -128,10 +192,15 @@ internal static class Theme
     /// <summary>The label on a panel's primary button.</summary>
     public static readonly Font Action = new("Segoe UI", 11F, FontStyle.Bold);
 
-    public static bool Dark => _dark ??= SystemDark();
+    /// <summary>The colours in use, in role order. A window keeps the one it was painted with, to
+    /// tell a real switch from an empty broadcast and to be re-coloured from it.</summary>
+    internal static Color[] Palette => _palette ??= ChoosePalette();
+
+    /// <summary>Whether the window is light on dark, contrast themes included.</summary>
+    public static bool Dark => EffectPainter.Luminance(Background) < 0.5;
 
     /// <summary>Forgets the cached theme, so the next read follows Windows again.</summary>
-    public static void Forget() => _dark = null;
+    public static void Forget() => _palette = null;
 
     private static bool SystemDark()
     {
@@ -161,7 +230,7 @@ internal static class Theme
         }
     }
 
-    private static Color Of(Role role) => (Dark ? DarkPalette : LightPalette)[(int)role];
+    private static Color Of(Role role) => Palette[(int)role];
 
     public static Color Background => Of(Role.Background);
 
@@ -186,26 +255,37 @@ internal static class Theme
     /// <summary>For the one thing in this window that cannot be undone: deleting a preset.</summary>
     public static Color Danger => Of(Role.Danger);
 
+    /// <summary>The label on an accent-coloured fill.</summary>
+    public static Color OnAccent => Of(Role.OnAccent);
+
+    /// <summary>The label of something switched off. A contrast theme has a colour of its own for it.</summary>
+    public static Color Disabled => Contrast ? SystemColors.GrayText : TextMuted;
+
+    /// <summary>The knob of a switch or slider and the label on the big switch at rest: white, or
+    /// the background of a contrast theme, whose resting fill can itself be white.</summary>
+    public static Color Knob => Contrast ? Background : Color.White;
+
     /// <summary>
     /// Re-colours a window, everything on it and every panel it owns, after Windows switched
-    /// between light and dark. Controls that paint straight from the palette only need the
+    /// between light, dark and a contrast theme. Controls that paint straight from the palette only need the
     /// repaint; the colours that were copied into a property at construction are translated by
     /// role, which is why nothing has to remember what it once asked for.
     /// </summary>
-    public static void Retint(Form window)
+    /// <param name="from">The <see cref="Palette"/> the window was painted with until now.</param>
+    public static void Retint(Form window, Color[] from)
     {
-        Retint((Control)window, Dark ? LightPalette : DarkPalette, Dark ? DarkPalette : LightPalette);
+        _leaving = from;
+        Retint((Control)window, from, Palette);
 
         foreach (Form owned in window.OwnedForms)
         {
-            Retint(owned);
+            Retint(owned, from);
         }
     }
 
     /// <summary>The counterpart of a colour from the other theme, for colours held in a field.</summary>
     public static Color Retint(Color colour) =>
-        Translate(colour, Dark ? LightPalette : DarkPalette, Dark ? DarkPalette : LightPalette, inkOnly: false)
-            ?? colour;
+        (_leaving is { } from ? Translate(colour, from, Palette, inkOnly: false) : null) ?? colour;
 
     private static void Retint(Control control, Color[] from, Color[] to)
     {
@@ -294,8 +374,11 @@ internal static class Theme
         const int CaptionTextColour = 36;
 
         int dark = Dark ? 1 : 0;
-        int caption = ColourRef(Background);
-        int text = ColourRef(Text);
+
+        // A contrast theme brings title bar colours of its own; this value hands them back.
+        const int WindowsDefault = -1;
+        int caption = Contrast ? WindowsDefault : ColourRef(Background);
+        int text = Contrast ? WindowsDefault : ColourRef(Text);
         if (DwmSetWindowAttribute(window, UseImmersiveDarkMode, ref dark, sizeof(int)) != 0)
         {
             DwmSetWindowAttribute(window, UseImmersiveDarkModeBefore20H1, ref dark, sizeof(int));
@@ -404,7 +487,7 @@ internal static class Theme
     /// <see cref="Scaled"/>; that is the one place the display scale belongs.
     /// </remarks>
     public static int MeasuredWidth(string text, Font font) =>
-        TextRenderer.MeasureText(text, font).Width;
+        TextRenderer.MeasureText(text, font, Size.Empty, TextFormatFlags.NoPrefix).Width;
 
     /// <summary>The drawing quality every custom control in this window paints with.</summary>
     public static void Prepare(Graphics g)
@@ -444,7 +527,7 @@ internal static class Theme
         using var border = new Pen(Border);
         e.Graphics.DrawRectangle(border, e.Bounds.X, e.Bounds.Y, e.Bounds.Width - 1, e.Bounds.Height - 1);
         TextRenderer.DrawText(e.Graphics, e.ToolTipText, e.Font, e.Bounds, Text,
-            TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+            TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
     }
 
     public static Color Hue(double degrees) => FromHsv(degrees, 1.0, 1.0);
@@ -1446,9 +1529,40 @@ internal abstract class FlatControl : Control
         base.OnMouseLeave(e);
     }
 
+    /// <summary>WinForms raises Click for every mouse button; only the left one presses a button.</summary>
+    protected sealed override void OnClick(EventArgs e)
+    {
+        if (e is not MouseEventArgs { Button: not MouseButtons.Left })
+        {
+            Press(e);
+        }
+    }
+
+    /// <summary>What a left click, Space, Enter or a screen reader does. The base raises Click.</summary>
+    protected virtual void Press(EventArgs e) => base.OnClick(e);
+
+    protected override AccessibleObject CreateAccessibilityInstance() => new FlatAccessibleObject(this);
+
+    /// <summary>Lets a screen reader or voice control press the control, which a custom painted
+    /// one does not offer by itself.</summary>
+    protected class FlatAccessibleObject : ControlAccessibleObject
+    {
+        public FlatAccessibleObject(FlatControl owner) : base(owner)
+        {
+        }
+
+        public override void DoDefaultAction()
+        {
+            if (Owner is FlatControl { Enabled: true } control)
+            {
+                control.Press(EventArgs.Empty);
+            }
+        }
+    }
+
     protected override void OnMouseDown(MouseEventArgs e)
     {
-        _pressed = true;
+        _pressed = e.Button == MouseButtons.Left;
         Focus();
         Invalidate();
         base.OnMouseDown(e);
@@ -1516,7 +1630,7 @@ internal abstract class FlatControl : Control
             return;
         }
 
-        using var pen = new Pen(Color.FromArgb(130, Theme.Accent), this.ScaledF(2f));
+        using var pen = new Pen(Theme.Accent, this.ScaledF(2f));
         g.DrawPath(pen, path);
     }
 }

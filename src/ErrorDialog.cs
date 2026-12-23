@@ -221,6 +221,7 @@ internal sealed class ErrorDialog : PopupForm
         }
 
         _detailsToggle.Text = (_details.Visible ? "▾ " : "▸ ") + Strings.ErrorDetails;
+        _detailsToggle.AccessibleName = Strings.ErrorDetails;
         _copy.Text = Strings.ErrorCopyDetails;
         _openLog.Text = Strings.ErrorOpenLog;
         _close.Text = Strings.ErrorClose;

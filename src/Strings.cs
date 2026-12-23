@@ -107,6 +107,12 @@ internal static class Strings
 
     public static string SettingsAccessibleName => Get("SettingsAccessibleName");
 
+    public static string SettingsGroupWindow => Get("SettingsGroupWindow");
+
+    public static string SettingsGroupStart => Get("SettingsGroupStart");
+
+    public static string SettingsGroupGeneral => Get("SettingsGroupGeneral");
+
     public static string SettingAutoStart => Get("SettingAutoStart");
 
     public static string SettingMinimiseOnClose => Get("SettingMinimiseOnClose");
