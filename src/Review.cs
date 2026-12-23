@@ -1126,20 +1126,8 @@ internal static partial class Program
         return failures == 0 ? 0 : 1;
     }
 
-    /// <summary>The project's .tmp\shots when run from a build inside the checkout, else next to
-    /// the executable.</summary>
-    private static string DefaultShotFolder()
-    {
-        for (DirectoryInfo? dir = new(AppContext.BaseDirectory); dir != null; dir = dir.Parent)
-        {
-            if (File.Exists(Path.Combine(dir.FullName, "AuraToggle.csproj")))
-            {
-                return Path.Combine(dir.FullName, ".tmp", "shots");
-            }
-        }
-
-        return Path.Combine(AppContext.BaseDirectory, "shots");
-    }
+    /// <summary>Where the pictures go without an out= argument: next to the executable.</summary>
+    private static string DefaultShotFolder() => Path.Combine(AppContext.BaseDirectory, "shots");
 
     /// <summary>
     /// One picture: opens the surface along its real path, lets the window settle (and, for a

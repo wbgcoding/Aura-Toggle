@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Animates the big button in the README preview screenshots.
 
-Reads docs/preview-dark.png and docs/preview-light.png (written by tools/capture-preview.ps1) and
-writes docs/preview-dark.webp and docs/preview-light.webp: the same window, animated, with its
+Reads .github/images/preview-dark.png and .github/images/preview-light.png (written by tools/capture-preview.ps1) and
+writes .github/images/preview-dark.webp and .github/images/preview-light.webp: the same window, animated, with its
 rounding and label kept exactly as the capture drew them.
 
 The animation is the screenshot's own pixels, shifted. EffectPainter (src/Ui.cs) paints the
@@ -32,7 +32,7 @@ import numpy as np
 from PIL import Image
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-DOCS = REPO_ROOT / "docs"
+IMAGES = REPO_ROOT / ".github" / "images"
 
 FRAMES = 240
 FRAME_DURATION_MS = 17  # 240 x 17 ms = one sweep every 4 s at just under 60 fps
@@ -161,8 +161,8 @@ def build_preview(src_path: Path, dst_path: Path) -> None:
 
 
 def main() -> None:
-    build_preview(DOCS / "preview-dark.png", DOCS / "preview-dark.webp")
-    build_preview(DOCS / "preview-light.png", DOCS / "preview-light.webp")
+    build_preview(IMAGES / "preview-dark.png", IMAGES / "preview-dark.webp")
+    build_preview(IMAGES / "preview-light.png", IMAGES / "preview-light.webp")
 
 
 if __name__ == "__main__":

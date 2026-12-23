@@ -1,6 +1,6 @@
 <div align="center">
 
-<h1><img src="docs/icon.png" alt="" width="48" height="48" align="texttop"> Aura Toggle</h1>
+<h1><img src=".github/images/icon.png" alt="" width="48" height="48" align="texttop"> Aura Toggle</h1>
 
 **Turn off ASUS RGB without Armoury Crate.**
 
@@ -10,7 +10,7 @@
 [Download](#download) · [Command line](#command-line) · [Effects](#effects) ·
 [Troubleshooting](#troubleshooting) · [Privacy](#privacy) · [Changelog](CHANGELOG.md)
 
-<img src="docs/preview-dark.webp" alt="The Aura Toggle window" width="444">
+<img src=".github/images/preview-dark.webp" alt="The Aura Toggle window" width="444">
 
 </div>
 
@@ -142,7 +142,7 @@ never opens with a language question in front of the wizard. `/LANG=` overrides 
 
 ## Using it
 
-<img src="docs/preview-light.webp" alt="Light mode" width="333" align="right">
+<img src=".github/images/preview-light.webp" alt="Light mode" width="333" align="right">
 
 1. **Big button**: shows the state and switches it the moment you click; if the controller
    cannot be reached, it flips back. While the lighting is on, it animates whatever effect is

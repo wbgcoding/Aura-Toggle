@@ -1,10 +1,14 @@
 # Static checks for Aura Toggle - the half of the suite that needs no controller and no VM.
 # "aura-tests.ps1" drives the real hardware; this one only reads the tree.
 #
-#   powershell -ExecutionPolicy Bypass -File tests\static-checks.ps1
+#   powershell -ExecutionPolicy Bypass -File tests\static-checks.ps1 [-PrivateList <file>]
+#
+# -PrivateList names a text file with words that must not appear in a shipped file, one per line.
 #
 # Prints one line per finding as "file:line - what is wrong". Exit code 0 when everything is
 # clean, 1 as soon as one check fails, so it can gate a build.
+
+param([string]$PrivateList = "")
 
 $ErrorActionPreference = "Stop"
 $root = Split-Path $PSScriptRoot -Parent
@@ -250,13 +254,13 @@ $textFiles = if ($LASTEXITCODE -eq 0 -and $tracked.Count -gt 0) {
 ) }
 
 # Names of local working files and tools that must not appear in a shipped file. The list stays
-# on the machine that builds releases, so publishing this script does not publish the names; where
-# it is missing (a fresh clone, CI) these two checks are skipped.
+# on the machine that builds releases, so publishing this script does not publish the names; without
+# one (a fresh clone, CI) these two checks are skipped. A list that was asked for but is not there
+# is an error, never a silent skip.
 $privateFiles = @()
 $privateWords = @()
-$privateList = Join-Path $PSScriptRoot "private-traces.txt"
-if (Test-Path $privateList) {
-    foreach ($entry in [IO.File]::ReadAllLines($privateList)) {
+if ($PrivateList) {
+    foreach ($entry in [IO.File]::ReadAllLines((Resolve-Path -LiteralPath $PrivateList).ProviderPath)) {
         $word = $entry.Trim()
         if (-not $word -or $word.StartsWith("#")) { continue }
         if ($word -match "\.md$") { $privateFiles += [regex]::Escape($word) } else { $privateWords += [regex]::Escape($word) }

@@ -17,7 +17,7 @@
 param(
     [ValidateSet("both", "dark", "light")]
     [string] $Mode = "both",
-    [string] $OutDir = "docs",
+    [string] $OutDir = ".github\images",
     [int]    $SettleMs = 2500
 )
 
