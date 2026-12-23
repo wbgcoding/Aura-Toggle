@@ -43,6 +43,7 @@ public sealed class ProgramSwitchTests : DataFolderTest
             return new ChannelLook(report[2], report[4], report[5], report[6], report[7]);
         }).ToList();
 
+        Assert.NotEmpty(sent);
         Assert.True(sent.Count % 2 == 0, "a burst is two identical passes");
         int half = sent.Count / 2;
         Assert.Equal(sent.Take(half), sent.Skip(half));
@@ -341,6 +342,17 @@ public sealed class ProgramSwitchTests : DataFolderTest
         Assert.Equal(new[] { (0, Static), (1, Static) }, Modes(good));
     }
 
+    // A channel nobody ever set has no record; going back from a preview must not light it.
+    [Fact]
+    public void ReplayKeepsAChannelWithoutARecordDarkWhileTheBoardIsOff()
+    {
+        using FakeController a = A();
+
+        ReplayAll(Open(a), Board(on: false), AuraChannelStates.All());
+
+        Assert.Equal(new[] { (0, Off), (1, Off) }, Modes(a));
+    }
+
     // ---- ApplyMix directly ----
 
     [Fact]
@@ -436,6 +448,45 @@ public sealed class ProgramSwitchTests : DataFolderTest
             Assert.Equal((80, 40, 20), (look.Red, look.Green, look.Blue));
         });
     }
+
+    // Dimming the whole board while a preset runs used to light a channel that was off on its own.
+    [Fact]
+    public void ABoardWideBrightnessUnderAPresetKeepsASwitchedOffChannelDark()
+    {
+        StorePreset("Mine", new CustomPresetEntry("a", -1, "", Static, 100, 50, 20));
+        Stored.State(Board(preset: "Mine"));
+        Stored.Look("a", 0, Look(Static, 100, 50, 20));
+        Stored.Look("a", 1, Look(Static, 100, 50, 20, on: false));
+        using FakeController a = A();
+
+        AuraState result = SetBrightness(50, null, -1, Open(a));
+
+        Assert.Equal((byte)50, result.Brightness);
+        Assert.Equal("Mine", result.CustomPreset);
+        Assert.Equal(result, AuraState.Load());
+        List<ChannelLook> sent = Burst(a);
+        Assert.Equal(new ChannelLook(0, Static, 50, 25, 10), sent[0]);
+        Assert.Equal((1, Off), (sent[1].Channel, sent[1].Mode));
+        Assert.True(Own("a", 0).On);
+        Assert.False(Own("a", 1).On);
+    }
+
+    // The preset's controller moved to another port: the board still dims, from its plain records.
+    [Fact]
+    public void ABoardWideBrightnessWithAPresetForAnAbsentControllerDimsThePlainBoard()
+    {
+        StorePreset("Mine", new CustomPresetEntry("moved", -1, "", Static, 100, 50, 20));
+        Stored.State(Board(preset: "Mine"));
+        using FakeController a = A();
+
+        AuraState result = SetBrightness(50, null, -1, Open(a));
+
+        Assert.Equal((byte)50, result.Brightness);
+        Assert.All(Burst(a), look => Assert.Equal((100, 50, 25), (look.Red, look.Green, look.Blue)));
+    }
+
+    private static void StorePreset(string name, params CustomPresetEntry[] entries) =>
+        AuraCustomPresets.Save(new List<CustomPreset> { new(name, entries.ToList()) });
 
     // Brightness is a percentage between 10 and 100; a request outside it is brought back in.
     [Theory]

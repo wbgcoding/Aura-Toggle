@@ -1467,21 +1467,22 @@ internal static partial class Program
             state = state with { Brightness = percent };
         }
 
-        if (wholeBoard && state.On && state.CustomPreset.Length > 0 &&
-            AuraCustomPresets.Load().Find(p => p.Name == state.CustomPreset) is CustomPreset preset)
-        {
-            state.Save();
-
-            // The whole-board slider is a blunt "every channel to this value" control: a preset
-            // entry's own baked-in brightness must not survive it, or dragging "all" would visibly
-            // do nothing to whichever channels the preset happens to dim on its own.
-            return ApplyCustomPreset(preset, brightnessOverride: percent);
-        }
-
         List<AuraDevice> devices = open ?? AuraDevice.DiscoverAll();
 
         try
         {
+            // Only a preset that names something attached: one whose controller moved to another
+            // port has nothing to apply, and the board is then dimmed from its plain records.
+            if (wholeBoard && state.On && state.CustomPreset.Length > 0 &&
+                AuraCustomPresets.Load().Find(p => p.Name == state.CustomPreset) is CustomPreset preset &&
+                devices.Any(d => d.Channels.Any(c => ResolveEntry(preset.Entries, d.Key, c.Index) != null)))
+            {
+                // The whole-board slider is a blunt "every channel to this value" control: a preset
+                // entry's own baked-in brightness must not survive it, or dragging "all" would visibly
+                // do nothing to whichever channels the preset happens to dim on its own.
+                return ApplyCustomPresetCore(preset, percent, restoreOthers: false, devices, state)!;
+            }
+
             // The new value goes to the named channels as an override of what their records say, and
             // is written into the records only once the controller has taken it: a brightness the
             // board never received must not be what the window shows afterwards. Setting it
@@ -1560,6 +1561,10 @@ internal static partial class Program
     /// Applies a named bundle of per-device effects. The remembered state mirrors the first
     /// entry, which is what the button and the effect list show while the preset is active.
     /// </summary>
+    public static AuraState ApplyCustomPreset(CustomPreset preset) =>
+        ApplyCustomPresetCore(preset, null, restoreOthers: false)!;
+
+    /// <summary>What <see cref="ApplyCustomPreset"/>, the switch and the brightness slider share.</summary>
     /// <param name="brightnessOverride">
     /// Set only by the whole-board brightness slider: every channel the preset touches takes
     /// this value regardless of what the preset entry or the channel's own record says, since
@@ -1567,15 +1572,15 @@ internal static partial class Program
     /// preset dims on its own. Null for every other caller, where each entry's own brightness,
     /// or the channel's own record when the entry carries none, keeps applying.
     /// </param>
-    public static AuraState ApplyCustomPreset(CustomPreset preset, byte? brightnessOverride = null) =>
-        ApplyCustomPresetCore(preset, brightnessOverride, restoreOthers: false)!;
-
+    /// <param name="open">Controllers the caller already discovered and disposes itself; null discovers here.</param>
+    /// <param name="current">The state to build on when the caller changed it without saving; null loads it.</param>
     /// <param name="restoreOthers">
     /// Switching the board on: the controllers the preset does not name come back to their own
     /// records too, and a preset that names none of the attached ones gives null instead of
     /// throwing, so the caller can restore everything.
     /// </param>
-    private static AuraState? ApplyCustomPresetCore(CustomPreset preset, byte? brightnessOverride, bool restoreOthers)
+    private static AuraState? ApplyCustomPresetCore(CustomPreset preset, byte? brightnessOverride, bool restoreOthers,
+        List<AuraDevice>? open = null, AuraState? current = null)
     {
         if (preset.Entries.Count == 0)
         {
@@ -1584,8 +1589,8 @@ internal static partial class Program
 
         using IDisposable guard = AuraFiles.HardwareLock();
 
-        AuraState state = AuraState.Load();
-        var devices = AuraDevice.DiscoverAll();
+        AuraState state = current ?? AuraState.Load();
+        List<AuraDevice> devices = open ?? AuraDevice.DiscoverAll();
         var applied = new List<(string DeviceKey, int Channel, ChannelLighting Look)>();
         var named = new HashSet<(string DeviceKey, int Channel)>();
         IOException? failure = null;
@@ -1624,8 +1629,13 @@ internal static partial class Program
                     // recorded as 0 (follow the board) rather than the transient override value:
                     // the same "0 means follow the board" rule channel-state.json follows everywhere
                     // else.
+                    // Dimming is not switching: a channel that was turned off on its own while the
+                    // preset runs stays off.
+                    ChannelLighting? record = AuraChannelStates.Get(remembered, device.Key, affected.Index);
+                    bool lit = !brightnessOverride.HasValue || record is not { On: false };
+
                     var look = new ChannelLighting(entry.Mode, entry.Red, entry.Green, entry.Blue,
-                        On: true, brightnessOverride.HasValue ? (byte)0 : entry.Brightness);
+                        On: lit, brightnessOverride.HasValue ? (byte)0 : entry.Brightness);
 
                     // Each channel is dimmed to its own brightness: a preset carries an effect and
                     // a colour, not a brightness, so what the channel was given keeps applying.
@@ -1633,12 +1643,12 @@ internal static partial class Program
                     // whatever the channel is already dimmed to.
                     byte percent = brightnessOverride ?? (entry.Brightness != 0
                         ? entry.Brightness
-                        : Brightness(AuraChannelStates.Get(remembered, device.Key, affected.Index), state));
+                        : Brightness(record, state));
 
                     (byte red, byte green, byte blue) =
                         AuraState.Dim(entry.Red, entry.Green, entry.Blue, percent);
 
-                    AddLook(device.Key, affected.Index, entry.Mode, red, green, blue);
+                    AddLook(device.Key, affected.Index, lit ? entry.Mode : AuraState.ModeOff, red, green, blue);
                     applied.Add((device.Key, affected.Index, look));
                     named.Add((device.Key, affected.Index));
                 }
@@ -1761,7 +1771,10 @@ internal static partial class Program
         }
         finally
         {
-            Close(devices);
+            if (open == null)
+            {
+                Close(devices);
+            }
         }
 
         // Whether anything actually got through, not the same question as whether any channel
@@ -2058,7 +2071,8 @@ internal static partial class Program
 
         foreach (AuraChannel affected in device.Channels)
         {
-            ChannelLighting look = AuraChannelStates.Get(remembered, device.Key, affected.Index) ?? BoardWide(state);
+            ChannelLighting look = AuraChannelStates.Get(remembered, device.Key, affected.Index) ??
+                BoardWide(state) with { On = state.On };
             (byte red, byte green, byte blue) =
                 AuraState.Dim(look.Red, look.Green, look.Blue, Brightness(look, state));
             looks.Add(new ChannelLook(affected.Index, look.On ? look.Mode : AuraState.ModeOff, red, green, blue));
