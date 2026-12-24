@@ -43,7 +43,7 @@ internal static class HotKey
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     private static extern int GetKeyNameText(int lParam, StringBuilder buffer, int size);
 
-    public static bool IsHotKeyMessage(int msg, IntPtr wParam) => msg == WM_HOTKEY && wParam.ToInt32() == Id;
+    public static bool IsHotKeyMessage(int msg, IntPtr wParam) => msg == WM_HOTKEY && wParam == Id;
 
     public static bool Register(IntPtr window, int packed) =>
         RegisterHotKey(window, Id, (uint)Modifiers(packed) | ModNoRepeat, (uint)VirtualKey(packed));
