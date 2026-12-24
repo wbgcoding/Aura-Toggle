@@ -202,7 +202,14 @@ internal static partial class Program
             await Step("settings opened", () => CallPart(gear, "OnClick", EventArgs.Empty), popupOpen: true);
             await Step("always on top flipped", () => Panel()?.FlipForReview("ontop"), popupOpen: true);
             await Step("always on top flipped back", () => Panel()?.FlipForReview("ontop"), popupOpen: true);
-            void OpenStartList() => Parts(Panel()!).OfType<Select>().First().ClickForReview();
+            void OpenStartList()
+            {
+                if (Panel() is SettingsPopup panel)
+                {
+                    Parts(panel).OfType<Select>().First().ClickForReview();
+                }
+            }
+
             await Step("start lighting list opened", OpenStartList);
             await Step("start lighting list closed by Escape", () => SendKeys.SendWait("{ESC}"));
             Expect("after its list closed by Escape", open: true);

@@ -358,6 +358,13 @@ internal sealed class SettingsPopup : PopupForm
         select.PopupClosed += (_, _) =>
         {
             _childOpen = false;
+
+            // Never away from another program that was clicked while the list was open.
+            if (ActiveForm != null)
+            {
+                Activate();
+            }
+
             TakeFocusOrClose();
         };
 
@@ -778,13 +785,13 @@ internal sealed class SettingsPopup : PopupForm
     }
 
     /// <summary>
-    /// Takes the focus back from another window of this program. From another program Windows
-    /// does not hand it over, and with the focus already elsewhere no further deactivation would
-    /// ever come to close the panel.
+    /// Takes the focus back from the main window, or closes when it went to another program: with
+    /// the focus already elsewhere no further deactivation would ever come to close the panel.
+    /// Looks only once the switch of focus has finished; taken back in the middle of it, Windows
+    /// still completes it and the main window ends up active.
     /// </summary>
     private void TakeFocusOrClose()
     {
-        Activate();
 #if REVIEW
         if (KeepOpenOnDeactivate)
         {
@@ -792,7 +799,28 @@ internal sealed class SettingsPopup : PopupForm
         }
 #endif
 
-        CloseAfterDeactivate();
+        if (!IsHandleCreated || IsDisposed)
+        {
+            return;
+        }
+
+        BeginInvoke(() =>
+        {
+            if (IsDisposed)
+            {
+                return;
+            }
+
+            switch (ActiveForm)
+            {
+                case null:
+                    Close();
+                    break;
+                case ToggleForm:
+                    Activate();
+                    break;
+            }
+        });
     }
 
     protected override void OnKeyDown(KeyEventArgs e)
