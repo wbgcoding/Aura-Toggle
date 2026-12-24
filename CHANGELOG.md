@@ -12,6 +12,7 @@ All notable changes to this project are documented here. The format follows
 - The settings panel is grouped into Window, Startup and General, with every selection beside its label
 - Small grey text, the labels on blue and red buttons, text field borders and the keyboard focus ring stand out more clearly in both themes
 - The app follows the contrast themes of Windows
+- Switches, the big button, the colour ring, arrows and the gear move briefly instead of jumping, unless Windows has its animation effects turned off
 
 ### Fixed
 
@@ -28,6 +29,9 @@ All notable changes to this project are documented here. The format follows
 - The window no longer greys out for a moment after changing the brightness, the colour, the effect or a preset
 - The brightness slider no longer gets stuck while it is dragged again before the previous change has reached the controller
 - The brightness slider and its percentage follow a fast mouse without falling behind
+- Applying a preset or a brightness no longer forgets which channels were switched off
+- Quick double clicks count as two clicks, and Alt+F4 closes the window while a drop down has the focus
+- The settings panel closes when another program is clicked, also with one of its lists open
 - An effect picked right after a colour is no longer undone by that colour while it is still being sent
 - The colour chips and the brightness slider change with the picked effect at once instead of after the controller has it
 
