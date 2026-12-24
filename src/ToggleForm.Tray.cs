@@ -181,5 +181,6 @@ internal sealed partial class ToggleForm
         // The selector and the effect list were rebuilt while the window was hidden (a rename, a
         // discovery in the tray), and nothing repainted the rest of the window from them.
         Render();
+        BuildPopupsAhead();
     }
 }

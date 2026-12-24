@@ -26,8 +26,6 @@ internal sealed class ColourStrip : FlatControl
 
     private const int ChipAt96 = 24;
 
-    /// <summary>How long after the picker closed a press on its chip still counts as closing it.</summary>
-    private const int ReopenGuardMs = 250;
     private const int GapAt96 = 9;
     private const int InsetAt96 = 4;
 
@@ -243,11 +241,10 @@ internal sealed class ColourStrip : FlatControl
     /// <summary>The colour picker this strip opened, while it is up.</summary>
     private ColourPickerPopup? _picker;
 
-    /// <summary>When the picker last closed, <see cref="Environment.TickCount64"/>.</summary>
-    private long _pickerClosedAt;
+    private ReopenGuard _reopenGuard;
 
     /// <summary>
-    /// The picker was up when the mouse went down on its chip, or had closed a moment before:
+    /// The picker was up when the mouse went down on its chip, or closed on that very press:
     /// pressing the chip takes the focus from the picker, and the picker closes on that: before
     /// or after the press itself is handled, depending on how Windows orders the two. Either way
     /// a second click on that chip means "close it", not "open another".
@@ -257,7 +254,7 @@ internal sealed class ColourStrip : FlatControl
     protected override void OnMouseDown(MouseEventArgs e)
     {
         _closeOnClick = IndexAt(e.Location) == Palette.Length &&
-            (_picker is { IsDisposed: false } || Environment.TickCount64 - _pickerClosedAt < ReopenGuardMs);
+            (_picker is { IsDisposed: false } || _reopenGuard.PressClosedIt());
         base.OnMouseDown(e);
     }
 
@@ -315,7 +312,7 @@ internal sealed class ColourStrip : FlatControl
             if (_picker == popup)
             {
                 _picker = null;
-                _pickerClosedAt = Environment.TickCount64;
+                _reopenGuard.NoteClosed();
             }
 
             popup.Dispose();

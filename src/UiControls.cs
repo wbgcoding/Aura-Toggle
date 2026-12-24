@@ -168,6 +168,8 @@ internal sealed class GlyphButton : FlatControl
         Radius = 8;
         DesignSize = new Size(30, 30);
         AccessibleRole = AccessibleRole.PushButton;
+        // Every press opens or closes the panel; as a double click the second of two quick ones would be lost.
+        SetStyle(ControlStyles.StandardDoubleClick, false);
         _turn = new Glide(this, "turn", Invalidate);
     }
 

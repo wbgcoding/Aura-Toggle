@@ -99,6 +99,28 @@ internal static partial class Program
                     }
                 }
 
+                // Pressed again and again at once: every press counts, however soon it comes.
+                foreach ((string what, Control target) in new (string, Control)[] { ("settings", gear), ("list", list) })
+                {
+                    foreach (int gap in new[] { 40, 110, 250 })
+                    {
+                        for (int press = 1; press <= 5; press++)
+                        {
+                            await Click(target, 30);
+                            await Task.Delay(gap);
+                            if (press >= 3)
+                            {
+                                Expect($"{what}, in front {front}, {gap} ms apart, press {press}", open: press % 2 == 1, whole: false);
+                            }
+                        }
+
+                        await Task.Delay(700);
+                        Expect($"{what}, in front {front}, {gap} ms apart, left open", open: true);
+                        SendKeys.SendWait("{ESC}");
+                        await Task.Delay(500);
+                    }
+                }
+
                 // A click into the panel while it is still rolling out, then one on a switch of it.
                 await Click(gear, 90);
                 await Task.Delay(120);
@@ -176,9 +198,7 @@ internal static partial class Program
             await Task.Delay(120);
             await Click(gear, 60);
             await Task.Delay(900);
-            ExpectPanel("the gear double clicked");
-            await Click(gear, 60);
-            await Task.Delay(900);
+            Expect("the gear pressed twice quickly", open: false);
             await Click(gear, 60);
             await Task.Delay(80);
             SetForegroundWindow(GetShellWindow());

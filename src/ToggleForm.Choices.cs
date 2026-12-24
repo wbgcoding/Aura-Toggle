@@ -65,35 +65,14 @@ internal sealed partial class ToggleForm
     private void OpenPresetEditor(CustomPreset? preset)
     {
         // One editor at a time: a second would preview over the first and both would save.
-        if (OwnedForms.OfType<CustomPresetEditor>().FirstOrDefault() is { } open)
+        if (_builtEditor is { IsOpen: true } open)
         {
             open.Activate();
             return;
         }
 
-        var editor = new CustomPresetEditor(preset, _devices, _state);
-        editor.PresetsChanged += (_, _) =>
-        {
-            RefreshEffectItems();
-            Render();
-        };
-
-        // The editor shows its rows on the real hardware while they are being put together, and
-        // hands the lighting back when it closes without saving. Neither writes anything, so the
-        // window's own state does not change and does not need re-rendering.
-        editor.PreviewRequested += (_, shown) => QueuePreview(() => Program.Preview(shown));
-        editor.PreviewEnded += (_, _) => QueuePreview(Program.RestoreFromRecords);
-
-        // Save committed the preview to disk as a preset: applying it now is what makes the
-        // hardware, state.json and channel-state.json agree on it, instead of the board showing
-        // the new preset while every record still describes the old one. Queued rather than
-        // dropped when busy: a Save that lands while the last live preview is still running would
-        // otherwise write the preset and never apply it.
-        editor.Saved += (_, saved) => _ = Run(() => Program.ApplyCustomPreset(saved), queue: true, quiet: true);
-        editor.Deleted += (_, name) => ClearActiveCustomPreset(name);
-
-        editor.FormClosed += (_, _) => editor.Dispose();
-
+        CustomPresetEditor editor = PresetEditor();
+        editor.Refill(preset, _state);
         editor.Open(new Point(Right + this.Scaled(8), Top), this);
     }
 

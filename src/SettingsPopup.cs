@@ -104,10 +104,7 @@ internal sealed class SettingsPopup : PopupForm
 
         AddHeading(4, () => Strings.SettingsGroupStart);
         AddSwitch(5, () => Strings.SettingAutoStart, _autoStart, AuraSettings.AutoStart);
-        // The built-in effects are applied in the colour the board was last given, so that is
-        // the colour their icons are drawn in: the default white vanishes on the light panel.
-        AuraState current = AuraState.Load();
-        _startAction.Colour = Color.FromArgb(current.Red, current.Green, current.Blue);
+        TakeBoardColour();
         _startActionLabel = AddSelect(6, _startAction, () => Strings.SettingStartAction, StartActions(),
             settings.StartAction, indent: 1);
         _closeAfterStartLabel = AddSwitch(7, () => Strings.SettingCloseAfterStart, _closeAfterStart,
@@ -174,6 +171,57 @@ internal sealed class SettingsPopup : PopupForm
         _resetArm.Confirmed += (_, _) => OnResetConfirmed();
 
         FitToContent();
+    }
+
+    /// <summary>
+    /// Takes up what is stored now, for a panel that was built earlier or has been open before. Call
+    /// before <see cref="Open"/>.
+    /// </summary>
+    public void Refill(AuraSettings settings)
+    {
+        Settings = settings;
+        _pendingHotkey = settings.Hotkey;
+        _recordingHotkey = false;
+        _childOpen = false;
+        _appliedAt = 0;
+        Enabled = true;
+        _reset.Enabled = !_resetting;
+        _resetArm.Disarm();
+
+        _layout.SuspendLayout();
+        try
+        {
+            _minimiseOnClose.Checked = settings.MinimiseOnClose;
+            _alwaysOnTop.Checked = settings.AlwaysOnTop;
+            _animate.Checked = settings.Animate;
+            _autoStart.Checked = AuraSettings.AutoStart;
+            _closeAfterStart.Checked = settings.CloseAfterStart;
+            _hotkeyEnabled.Checked = settings.HotkeyEnabled;
+
+            // The language may have changed since, and so may the list of presets.
+            TakeBoardColour();
+            RefreshLanguage();
+            _startAction.ShowSelection(settings.StartAction);
+            _language.ShowSelection(settings.Language);
+
+            _hotkeyRecord.Visible = settings.HotkeyEnabled;
+            _hotkeyHint.Visible = false;
+            UpdateStartActionVisibility();
+        }
+        finally
+        {
+            _layout.ResumeLayout(true);
+        }
+    }
+
+    /// <summary>
+    /// The built-in effects are applied in the colour the board was last given, so that is the
+    /// colour their icons are drawn in: the default white vanishes on the light panel.
+    /// </summary>
+    private void TakeBoardColour()
+    {
+        AuraState current = AuraState.Load();
+        _startAction.Colour = Color.FromArgb(current.Red, current.Green, current.Blue);
     }
 
     /// <summary>
@@ -419,6 +467,8 @@ internal sealed class SettingsPopup : PopupForm
         _layout.SetColumnSpan(button, 2);
     }
 
+    private bool _resetting;
+
     /// <summary>The arm/confirm timing and text swap live in <see cref="ArmedButton"/>; this
     /// is just the action itself, run once the second click confirms it.</summary>
     private async void OnResetConfirmed()
@@ -426,7 +476,9 @@ internal sealed class SettingsPopup : PopupForm
         // ResetAll waits for a switch that is still talking to the controller, which can take
         // seconds; the window stays responsive meanwhile.
         _reset.Enabled = false;
+        _resetting = true;
         AuraFiles.ResetResult result = await System.Threading.Tasks.Task.Run(AuraFiles.ResetAll);
+        _resetting = false;
         if (result is AuraFiles.ResetResult.BackupFailed or AuraFiles.ResetResult.Busy)
         {
             // Nothing was deleted, so the Run key, the window and the settings all stay as they
@@ -435,7 +487,7 @@ internal sealed class SettingsPopup : PopupForm
             string message = result == AuraFiles.ResetResult.Busy
                 ? Strings.ErrorControllerBusy
                 : Strings.ErrorResetBackupFailed;
-            if (IsDisposed)
+            if (!IsOpen)
             {
                 ErrorDialog.Report(new IOException(message), "Reset", null);
             }
@@ -454,7 +506,7 @@ internal sealed class SettingsPopup : PopupForm
         AuraSettings.AutoStart = false;
 
         Reset?.Invoke(this, EventArgs.Empty);
-        if (IsDisposed)
+        if (!IsOpen)
         {
             if (result == AuraFiles.ResetResult.Incomplete)
             {
@@ -807,7 +859,7 @@ internal sealed class SettingsPopup : PopupForm
 
         BeginInvoke(() =>
         {
-            if (IsDisposed)
+            if (!IsOpen)
             {
                 return;
             }

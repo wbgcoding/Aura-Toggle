@@ -198,18 +198,10 @@ internal sealed partial class ToggleForm : Form
     private readonly Icon? _iconOff = LoadIconOff();
     private readonly Icon? _iconOnTray = LoadIconOnTray();
 
-    /// <summary>When the settings panel last closed, so the gear does not immediately reopen it.</summary>
-    private long _settingsClosedAt;
-
-    /// <summary>How long after the panel closed a press on the gear still counts as closing it:
-    /// Windows can hand the focus back, and so close it, before the press is handled.</summary>
-    private const int ReopenGuardMs = 250;
+    private ReopenGuard _settingsGuard;
 
     /// <summary>Whether the press on the gear that is under way closes the panel.</summary>
     private bool _gearCloses;
-
-    /// <summary>Whether it does nothing at all.</summary>
-    private bool _gearIdle;
 
     /// <summary>Set once <see cref="Reveal"/> has actually shown the window: guards against the
     /// 500 ms backstop timer and the post-discovery call both firing.</summary>
@@ -298,7 +290,7 @@ internal sealed partial class ToggleForm : Form
         _gear.AccessibleName = Strings.SettingsAccessibleName;
         _gear.Click += OnSettingsClick;
         _gear.MouseDown += OnGearDown;
-        _gear.MouseUp += (_, _) => _gearIdle = _gearCloses = false;
+        _gear.MouseUp += (_, _) => _gearCloses = false;
 
         // A display-scale change reaches these two in their own time: WinForms updates a child's
         // own dpi and replaces its font after this window has already been told, so the widths
@@ -440,6 +432,9 @@ internal sealed partial class ToggleForm : Form
         _layout.Controls.Add(_colourSlot, 0, 2);
         _layout.Controls.Add(_brightnessSlot, 0, 3);
         _layout.Controls.Add(_noticeRow, 0, 4);
+
+        // In front: on its way up it passes over the chips.
+        _layout.Controls.SetChildIndex(_brightnessSlot, 0);
         Controls.Add(_layout);
 
         ApplyScaledMetrics();
@@ -474,6 +469,7 @@ internal sealed partial class ToggleForm : Form
 
         Shown += OnShown;
         FormClosing += OnFormClosing;
+        FormClosed += OnFormClosed;
         Resize += OnResize;
     }
 
@@ -552,6 +548,8 @@ internal sealed partial class ToggleForm : Form
                 SetWindowPos(Handle, new IntPtr(-1), 0, 0, 0, 0,
                     SwpNoSize | SwpNoMove | SwpNoActivate);
             }
+
+            BuildPopupsAhead();
         }
     }
 
@@ -700,6 +698,7 @@ internal sealed partial class ToggleForm : Form
 
         SetUpChannelSelector();
         Text = Strings.WindowTitle;
+        BuildPopupsAhead();
 
         // Re-measured now that the selector is there: the width worked out in the constructor was
         // for a row without it, and the selector is the widest thing that ever joins that row.
@@ -1023,23 +1022,14 @@ internal sealed partial class ToggleForm : Form
     /// Pressing the gear while the panel is open takes the focus from it, so it has already closed by
     /// the time the button is let go, however long that takes. What the click means is settled here.
     /// </summary>
-    private void OnGearDown(object? sender, MouseEventArgs e)
-    {
-        // The second half of a double click changes nothing: the panel has only just opened.
-        _gearIdle = _settingsPopup?.JustOpened ?? false;
-        _gearCloses = _settingsPopup != null || Environment.TickCount64 - _settingsClosedAt < ReopenGuardMs;
-    }
+    private void OnGearDown(object? sender, MouseEventArgs e) =>
+        _gearCloses = _settingsPopup != null || _settingsGuard.PressClosedIt();
 
     /// <summary>
     /// Opens the settings panel. It is not modal, so clicking anywhere else dismisses it.
     /// </summary>
     private void OnSettingsClick(object? sender, EventArgs e)
     {
-        if (_gearIdle)
-        {
-            return;
-        }
-
         if (_settingsPopup != null)
         {
             _settingsPopup.Close();
@@ -1054,46 +1044,9 @@ internal sealed partial class ToggleForm : Form
         // Fresh from disk: renaming or deleting a preset can change the start action behind this
         // window's back, and a panel opened on the cached copy would show and save the old one.
         _settings = AuraSettings.Load();
-        var popup = new SettingsPopup(_settings);
+        SettingsPopup popup = SettingsPanel();
+        popup.Refill(_settings);
         _settingsPopup = popup;
-
-        popup.Changed += (_, settings) =>
-        {
-            bool languageChanged = settings.Language != _settings.Language;
-            bool hotkeyChanged = settings.HotkeyEnabled != _settings.HotkeyEnabled || settings.Hotkey != _settings.Hotkey;
-            AuraSettings previous = _settings;
-            _settings = settings;
-            _toggle.Animate = settings.Animate;
-
-            // Assigning TopMost, even to the value it already holds, makes WinForms reissue
-            // SetWindowPos(HWND_TOPMOST/HWND_NOTOPMOST) without SWP_NOACTIVATE, which activates
-            // this window and, with it, closes the settings panel sitting on top of it. Every
-            // other option's Changed handler runs whether or not that option actually changed, so
-            // this guard is what keeps the panel open for all of them, not just this one.
-            if (TopMost != settings.AlwaysOnTop)
-            {
-                TopMost = settings.AlwaysOnTop;
-            }
-
-            if (languageChanged)
-            {
-                Strings.Override = settings.Language;
-                RefreshTexts();
-            }
-
-            if (hotkeyChanged)
-            {
-                ApplyHotkeySetting(popup, previous);
-            }
-        };
-        popup.Reset += (_, _) => ResetToDefaults();
-        popup.FormClosed += (_, _) =>
-        {
-            _settingsPopup = null;
-            _settingsClosedAt = Environment.TickCount64;
-            _gear.Turned = false;
-            popup.Dispose();
-        };
 
         // Drops from under the gear, but its right edge follows the window's: a few pixels inside
         // it, not the gear's own. The big toggle button underneath runs the full content width, so
@@ -1106,6 +1059,37 @@ internal sealed partial class ToggleForm : Form
             _gear.PointToScreen(new Point(0, _gear.Height + this.Scaled(6))).Y);
         _gear.Turned = true;
         popup.Open(anchor, this, _gear);
+    }
+
+    /// <summary>A switch in the settings panel was flipped and is stored already.</summary>
+    private void OnSettingsChanged(object? sender, AuraSettings settings)
+    {
+        bool languageChanged = settings.Language != _settings.Language;
+        bool hotkeyChanged = settings.HotkeyEnabled != _settings.HotkeyEnabled || settings.Hotkey != _settings.Hotkey;
+        AuraSettings previous = _settings;
+        _settings = settings;
+        _toggle.Animate = settings.Animate;
+
+        // Assigning TopMost, even to the value it already holds, makes WinForms reissue
+        // SetWindowPos(HWND_TOPMOST/HWND_NOTOPMOST) without SWP_NOACTIVATE, which activates
+        // this window and, with it, closes the settings panel sitting on top of it. Every
+        // other option's Changed handler runs whether or not that option actually changed, so
+        // this guard is what keeps the panel open for all of them, not just this one.
+        if (TopMost != settings.AlwaysOnTop)
+        {
+            TopMost = settings.AlwaysOnTop;
+        }
+
+        if (languageChanged)
+        {
+            Strings.Override = settings.Language;
+            RefreshTexts();
+        }
+
+        if (hotkeyChanged)
+        {
+            ApplyHotkeySetting(_builtSettings, previous);
+        }
     }
 
 #if REVIEW
@@ -1344,10 +1328,7 @@ internal sealed partial class ToggleForm : Form
         }
 
         // Windows of their own keep the language they were built in unless told.
-        foreach (CustomPresetEditor editor in Application.OpenForms.OfType<CustomPresetEditor>())
-        {
-            editor.Relocalise();
-        }
+        _builtEditor?.Relocalise();
 
         foreach (ErrorDialog dialog in Application.OpenForms.OfType<ErrorDialog>())
         {

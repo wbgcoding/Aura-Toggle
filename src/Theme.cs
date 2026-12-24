@@ -362,6 +362,19 @@ internal static class Theme
     }
 
     /// <summary>
+    /// Draws the thin line around a popup in the border colour of its theme. The line Windows draws by
+    /// itself is see-through: over the coloured button it took on the button's colour, over the
+    /// window next to it the window's. Does nothing before Windows 11, which has no such line.
+    /// </summary>
+    public static void OutlinePopup(IntPtr window)
+    {
+        const int BorderColour = 34;
+
+        int colour = ColourRef(Border);
+        DwmSetWindowAttribute(window, BorderColour, ref colour, sizeof(int));
+    }
+
+    /// <summary>
     /// Paints the title bar in the window's own background and text colours, active or not, so
     /// it reads as part of the window instead of a strip in Windows' grey or accent colour.
     /// Before Windows 11 only the light or dark frame is set, the closest that version allows;

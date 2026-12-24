@@ -105,7 +105,7 @@ internal sealed partial class ToggleForm
     /// <summary>Slides the chips and the brightness row in or out, whatever effect runs.</summary>
     internal void RowsForReview(bool shown) => ResizeToContent(shown, shown);
 
-    internal float RowsShareForReview => _brightnessSlot.ShareForReview;
+    internal float RowsShareForReview => (float)_curtain.Height / (_colourSlot.FullHeight + _brightnessSlot.FullHeight);
 
     /// <summary>What the occlusion check sees right now.</summary>
     internal string DescribeOcclusion() => _occlusion?.DescribeForReview() ?? "no occlusion watch";

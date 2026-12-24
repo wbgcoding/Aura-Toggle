@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.ComponentModel;
 using System.Drawing;
 using System.IO;
@@ -68,6 +69,74 @@ internal abstract class PopupForm : Form
     /// <summary>Whether any of this has been seen. Closed before that, there is nothing to roll in.</summary>
     private bool _rolledOut;
 
+    /// <summary>
+    /// Whether closing this only puts it away, to be opened again with everything in it still built.
+    /// Every control is a window of its own, and on a desktop with many programs open Windows takes
+    /// milliseconds for each: built anew, a panel of two dozen took up to a second to open.
+    /// </summary>
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    public bool Kept { get; set; }
+
+    /// <summary>Raised once this is gone from the screen, closed for good or put away.</summary>
+    public event EventHandler? Departed;
+
+    /// <summary>Whether the user has this open right now. One put away still exists.</summary>
+    public bool IsOpen => !IsDisposed && Visible && !_leaving;
+
+    protected virtual void OnDeparted(EventArgs e) => Departed?.Invoke(this, e);
+
+    /// <summary>
+    /// Creates the windows of this and of everything in it ahead of the first opening, one with each
+    /// step, so that whoever runs it can let the main window breathe in between.
+    /// </summary>
+    internal IEnumerable<Control> BuildAhead(Form owner)
+    {
+        // On the display it will open on, which decides the scale it is built at.
+        Owner = owner;
+        Location = owner.Location;
+        if (!IsHandleCreated)
+        {
+            CreateHandle();
+        }
+
+        yield return this;
+        foreach (Control built in BuildInside(this))
+        {
+            yield return built;
+        }
+    }
+
+    /// <summary>Creates the windows of everything in a control that has none yet, one with each step.</summary>
+    internal static IEnumerable<Control> BuildInside(Control outer)
+    {
+        foreach (Control inner in Inside(outer))
+        {
+            if (outer.IsDisposed)
+            {
+                yield break;
+            }
+
+            if (!inner.IsHandleCreated)
+            {
+                _ = inner.Handle;
+                yield return inner;
+            }
+        }
+    }
+
+    private static IEnumerable<Control> Inside(Control outer)
+    {
+        for (int i = 0; i < outer.Controls.Count; i++)
+        {
+            Control inner = outer.Controls[i];
+            yield return inner;
+            foreach (Control deeper in Inside(inner))
+            {
+                yield return deeper;
+            }
+        }
+    }
+
     protected override void CreateHandle()
     {
         _seeThrough = Unrolls && Motion.Allowed;
@@ -85,6 +154,16 @@ internal abstract class PopupForm : Form
             {
                 CreateHandle();
             }
+            else
+            {
+                // The theme may have changed since it was built.
+                Theme.OutlinePopup(Handle);
+                if (_seeThrough != (Unrolls && Motion.Allowed))
+                {
+                    _seeThrough = !_seeThrough;
+                    UpdateStyles();
+                }
+            }
 
             rollsOut = _seeThrough;
             if (rollsOut)
@@ -99,11 +178,18 @@ internal abstract class PopupForm : Form
             StandInFrontOf(home);
         }
 
+#if REVIEW
+        OpeningMarks.Mark("built");
+#endif
         base.SetVisibleCore(value);
+#if REVIEW
+        OpeningMarks.Mark("shown");
+#endif
 
-        if (rollsOut && IsHandleCreated)
+        if (rollsOut && IsHandleCreated && !_rollOutDue)
         {
             // Posted: activated and, on a display at another scale, fitted by the time it runs.
+            _rollOutDue = true;
             BeginInvoke(RollOut);
         }
     }
@@ -122,8 +208,11 @@ internal abstract class PopupForm : Form
         }
     }
 
+    private bool _rollOutDue;
+
     private void RollOut()
     {
+        _rollOutDue = false;
         if (IsDisposed || !IsHandleCreated)
         {
             return;
@@ -133,6 +222,12 @@ internal abstract class PopupForm : Form
         {
             _rolledOut = true;
             _opening = Unroll.Open(this, ShowWhole);
+            if (_opening != null)
+            {
+                // Its controls would now paint one by one behind the picture, and hold it up doing so.
+                const uint TakeAsPainted = 0x0008 | 0x0020 | 0x0080; // RDW_VALIDATE|NOERASE|ALLCHILDREN
+                RedrawWindow(Handle, IntPtr.Zero, IntPtr.Zero, TakeAsPainted);
+            }
         }
 
         if (_opening == null)
@@ -154,10 +249,16 @@ internal abstract class PopupForm : Form
 
         const uint InvalidateEraseAllNow = 0x0001 | 0x0004 | 0x0080 | 0x0100; // RDW_INVALIDATE|ERASE|ALLCHILDREN|UPDATENOW
 
+#if REVIEW
+        OpeningMarks.Mark("rolled out");
+#endif
         SetOpacity(255);
         _seeThrough = false;
         UpdateStyles();
         RedrawWindow(Handle, IntPtr.Zero, IntPtr.Zero, InvalidateEraseAllNow);
+#if REVIEW
+        OpeningMarks.Mark("whole");
+#endif
     }
 
     private long _shownAt;
@@ -169,7 +270,7 @@ internal abstract class PopupForm : Form
     /// </summary>
     protected bool StaysJustOpened => JustOpened && (MouseButtons == MouseButtons.None || PointerOnOpener);
 
-    public bool JustOpened => Environment.TickCount64 - _shownAt < SystemInformation.DoubleClickTime;
+    private bool JustOpened => Environment.TickCount64 - _shownAt < SystemInformation.DoubleClickTime;
 
     /// <summary>The control this opened from, where a quick second press belongs to the first.</summary>
     [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
@@ -261,6 +362,7 @@ internal abstract class PopupForm : Form
     {
         base.OnHandleCreated(e);
         Theme.RoundWindowCorners(Handle);
+        Theme.OutlinePopup(Handle);
         Theme.NoOpenCloseAnimation(Handle);
         SetOpacity(255);
 
@@ -295,6 +397,26 @@ internal abstract class PopupForm : Form
             return;
         }
 
+        // Only asked along with the window this belongs to, which may yet stay: into the notification
+        // area, or because a shutdown was called off. It says itself what becomes of its popups.
+        if (e.CloseReason == CloseReason.FormOwnerClosing)
+        {
+            return;
+        }
+
+        // A list still open on this would be left without the control it belongs to.
+        foreach (PopupForm inner in OwnedForms.OfType<PopupForm>().Where(form => form.IsOpen))
+        {
+            inner.Close();
+        }
+
+        bool putAway = Kept && e.CloseReason == CloseReason.UserClosing && Owner is { IsDisposed: false };
+        if (putAway && !_shownBefore)
+        {
+            e.Cancel = true;
+            return;
+        }
+
         // Before the focus moves on: the picture is of the popup as it was used.
         _leaving = true;
         if (_rolledOut && Visible && Motion.Allowed && e.CloseReason == CloseReason.UserClosing
@@ -311,15 +433,53 @@ internal abstract class PopupForm : Form
         // Off the screen at once. Left to WinForms the window stays up while it disposes the
         // controls inside it one by one, and the rows visibly collapse: the panel shrinking
         // for a moment before it went.
+        HideAtOnce();
+        _opening?.Dispose();
+        _opening = null;
+
+        if (putAway)
+        {
+            e.Cancel = true;
+            PutAway();
+        }
+    }
+
+    /// <summary>Takes the window off the screen without WinForms hearing of it.</summary>
+    internal void HideAtOnce()
+    {
         if (IsHandleCreated)
         {
             const uint HideNoActivate = 0x0080 | 0x0010 | 0x0001 | 0x0002 | 0x0004; // SWP_HIDEWINDOW|NOACTIVATE|NOSIZE|NOMOVE|NOZORDER
             SetWindowPos(Handle, IntPtr.Zero, 0, 0, 0, 0, HideNoActivate);
             Trace("hidden for close");
         }
+    }
 
-        _opening?.Dispose();
-        _opening = null;
+    /// <summary>Back to how it was before it was opened, ready for the next time.</summary>
+    private void PutAway()
+    {
+        Visible = false;
+        ActiveControl = null;
+        _shownBefore = false;
+        _rolledOut = false;
+        _leaving = false;
+
+        // A ring drawn for the keyboard this time does not belong to a click next time.
+        const int ChangeUiState = 0x0127;
+        const int HideFocusAndKeys = (0x3 << 16) | 1; // UISF_HIDEFOCUS|UISF_HIDEACCEL, UIS_SET
+        SendMessage(Handle, ChangeUiState, new IntPtr(HideFocusAndKeys), IntPtr.Zero);
+        OnDeparted(EventArgs.Empty);
+    }
+
+    protected override void OnFormClosed(FormClosedEventArgs e)
+    {
+        base.OnFormClosed(e);
+
+        // One that was put away left already.
+        if (_shownBefore)
+        {
+            OnDeparted(EventArgs.Empty);
+        }
     }
 
     [DllImport("user32.dll")]
@@ -421,7 +581,7 @@ internal abstract class PopupForm : Form
         BeginInvoke(() =>
         {
             // Activated again in the meantime (a click straight back into it): stays open.
-            if (IsDisposed || ActiveForm == this)
+            if (!IsOpen || ActiveForm == this)
             {
                 return;
             }

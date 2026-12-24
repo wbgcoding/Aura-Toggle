@@ -38,7 +38,7 @@ internal sealed class CustomPresetEditor : PopupForm
 
     /// <summary>The text of the transfer hint on show, so a language change can say it again.</summary>
     private Func<string>? _hintText;
-    private readonly string? _editing;
+    private string? _editing;
 
     /// <summary>Entries of the preset being edited whose controller has no row here (unplugged).
     /// Saving keeps them, so editing on another machine state does not drop their lighting.</summary>
@@ -52,7 +52,7 @@ internal sealed class CustomPresetEditor : PopupForm
     private readonly ScaledMetrics _metrics = new();
 
     /// <summary>Read once rather than on every keystroke of the name field.</summary>
-    private readonly HashSet<string> _existingNames;
+    private HashSet<string> _existingNames = new();
 
     /// <summary>
     /// Set once Save has applied the preset, so closing does not undo it. Left false by Delete:
@@ -73,8 +73,7 @@ internal sealed class CustomPresetEditor : PopupForm
     /// </param>
     public CustomPresetEditor(CustomPreset? preset, List<AuraDeviceSummary> devices, AuraState current)
     {
-        _editing = preset?.Name;
-        _existingNames = AuraCustomPresets.Load().Select(p => p.Name).ToHashSet();
+        Devices = devices;
 
         AutoScaleMode = AutoScaleMode.Dpi;
         ForeColor = Theme.Text;
@@ -127,7 +126,6 @@ internal sealed class CustomPresetEditor : PopupForm
         Label heading = _heading;
         heading.Anchor = AnchorStyles.Left;
         heading.AutoSize = true;
-        heading.Text = preset == null ? Strings.CustomPresetNew : Strings.CustomPresetEdit;
         heading.Font = Theme.Heading;
         heading.ForeColor = Theme.Text;
         heading.BackColor = Theme.Surface;
@@ -161,7 +159,6 @@ internal sealed class CustomPresetEditor : PopupForm
         _name.PlaceholderText = Strings.CustomPresetNamePlaceholder;
         _name.AccessibleName = Strings.CustomPresetNamePlaceholder;
         _name.MaxLength = AuraFiles.MaxPresetName;
-        _name.Text = preset?.Name ?? "";
         _name.Accepted += (_, e) =>
         {
             if (e.KeyCode == Keys.Enter)
@@ -220,13 +217,12 @@ internal sealed class CustomPresetEditor : PopupForm
         }
 
         Dictionary<string, string> chosen = AuraChannelNames.All();
-        Dictionary<string, ChannelLighting> remembered = AuraChannelStates.All();
 
         foreach (AuraDeviceSummary device in devices)
         {
             foreach (AuraChannel channel in device.Channels)
             {
-                _rows.Add(BuildChannelRow(device, channel, devices.Count > 1, current, chosen, remembered));
+                _rows.Add(BuildChannelRow(device, channel, devices.Count > 1, chosen));
             }
         }
 
@@ -245,14 +241,12 @@ internal sealed class CustomPresetEditor : PopupForm
         _buttons.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         _buttons.RowStyles.Add(new RowStyle(SizeType.AutoSize));
 
-        _save.Text = preset == null ? Strings.CustomPresetCreate : Strings.CustomPresetSave;
         _save.Primary = true;
         _save.Font = Theme.Action; // the one action this panel leads with, so it says so
         _save.DesignHeight = 40;
         _save.Dock = DockStyle.Left;
         _save.BackColor = Theme.Surface;
         _save.Click += (_, _) => SaveAndClose();
-        _save.FitToText();
         _buttons.Controls.Add(_save, 0, 0);
 
         _delete.Text = Strings.CustomPresetDelete;
@@ -263,7 +257,6 @@ internal sealed class CustomPresetEditor : PopupForm
         // No width here: ArmedButton measures the label itself and measures it again after a
         // scale change, so a fixed one reapplied afterwards would only overwrite the right answer.
         _metrics.Add(() => _delete.Margin = new Padding(this.Scaled(8), 0, 0, 0));
-        _delete.Visible = _editing != null;
 
         _deleteArm = new ArmedButton(_delete, Strings.CustomPresetDelete, Strings.CustomPresetConfirmDelete, 16);
         _deleteArm.Confirmed += (_, _) => OnDeleteConfirmed();
@@ -272,20 +265,94 @@ internal sealed class CustomPresetEditor : PopupForm
 
         Controls.Add(_buttons);
 
-        if (preset != null)
-        {
-            _absent.AddRange(preset.Entries.Where(e => !_rows.Any(r => r.DeviceKey == e.DeviceKey)));
-            Fill(preset);
-        }
-
-        UpdateSaveState();
-        FitToContent();
+        Refill(preset, current);
 
         // The window has no title bar of its own, and (like ErrorDialog) it stays open rather
         // than closing on an outside click, so it needs its own way to move. Dragged by its
         // heading, and by its own background, which is what is left of the window once the rows
         // have their say.
         WindowDrag.Enable(this, this, _header, heading);
+    }
+
+    /// <summary>The controllers this has rows for.</summary>
+    public List<AuraDeviceSummary> Devices { get; }
+
+    /// <summary>
+    /// Starts over with another preset or a new one, for an editor that was built earlier or has been
+    /// open before. Call before <see cref="Open"/>; the parameters are those of the constructor.
+    /// </summary>
+    public void Refill(CustomPreset? preset, AuraState current)
+    {
+        _editing = preset?.Name;
+        _existingNames = AuraCustomPresets.Load().Select(p => p.Name).ToHashSet();
+        _saved = false;
+        _absent.Clear();
+        _hintText = null;
+        _deleteArm.Disarm();
+
+        _root.SuspendLayout();
+        try
+        {
+            _heading.Text = preset == null ? Strings.CustomPresetNew : Strings.CustomPresetEdit;
+            _name.Text = preset?.Name ?? "";
+            _transferHint.Visible = false;
+            _transferHint.Text = string.Empty;
+            _delete.Visible = preset != null;
+
+            NameRows();
+            Dictionary<string, ChannelLighting> remembered = AuraChannelStates.All();
+            foreach (ChannelRow row in _rows)
+            {
+                Seed(row, current, remembered);
+            }
+
+            if (preset != null)
+            {
+                _absent.AddRange(preset.Entries.Where(e => !_rows.Any(r => r.DeviceKey == e.DeviceKey)));
+                Fill(preset);
+            }
+
+            UpdateSaveState();
+        }
+        finally
+        {
+            _root.ResumeLayout(true);
+        }
+
+        _scroll.AutoScrollPosition = Point.Empty;
+        FitToContent();
+    }
+
+    /// <summary>Puts a row on what its channel last ran, or on the board-wide state when it has never
+    /// been set on its own.</summary>
+    private static void Seed(ChannelRow row, AuraState current, Dictionary<string, ChannelLighting> remembered)
+    {
+        ChannelLighting seed = AuraChannelStates.Get(remembered, row.DeviceKey, row.Channel)
+            ?? new ChannelLighting(current.Mode, current.Red, current.Green, current.Blue);
+
+        row.Effect.ShowSelection(AuraPresets.ByMode(seed.Mode)?.Key ?? AuraPresets.All[0].Key);
+        row.Colours.Colour = Color.FromArgb(seed.Red, seed.Green, seed.Blue);
+
+        // The row's own icon previews the effect in the colour picked right below it.
+        row.Effect.Colour = row.Colours.Colour;
+
+        // A channel that has one of its own starts there, otherwise at the board-wide value.
+        row.Brightness.Value = seed.Brightness == 0 ? current.Brightness : seed.Brightness;
+        ShowBrightnessValue(row);
+        ShowColours(row);
+    }
+
+    /// <summary>Every row under the name its channel has now, which can be changed in the window.</summary>
+    private void NameRows()
+    {
+        Dictionary<string, string> chosen = AuraChannelNames.All();
+        foreach (ChannelRow row in _rows)
+        {
+            row.Label = ChannelLabels.For(row.Device, row.ChannelInfo, row.NameDevice, chosen);
+            row.Caption.Text = row.Label;
+            row.Effect.AccessibleName = row.Label;
+            row.Brightness.AccessibleName = $"{row.Label} - {Strings.SettingBrightness}";
+        }
     }
 
     /// <summary>
@@ -369,7 +436,7 @@ internal sealed class CustomPresetEditor : PopupForm
     }
 
     private ChannelRow BuildChannelRow(AuraDeviceSummary device, AuraChannel channel, bool nameDevice,
-        AuraState current, Dictionary<string, string> chosen, Dictionary<string, ChannelLighting> remembered)
+        Dictionary<string, string> chosen)
     {
         string label = ChannelLabels.For(device, channel, nameDevice, chosen);
 
@@ -417,20 +484,13 @@ internal sealed class CustomPresetEditor : PopupForm
             AccessibleName = label,
         };
         _metrics.Add(() => effect.Margin = new Padding(0, 0, 0, this.Scaled(8)));
-        // What this very channel last ran, or the board-wide state when it has never been set
-        // on its own.
-        ChannelLighting seed = AuraChannelStates.Get(remembered, device.Key, channel.Index)
-            ?? new ChannelLighting(current.Mode, current.Red, current.Green, current.Blue);
-
         effect.SetItems(AuraPresets.All.Select(p => new SelectItem(p.Key, p.DisplayName, p.Mode)));
-        effect.ShowSelection(AuraPresets.ByMode(seed.Mode)?.Key ?? AuraPresets.All[0].Key);
         AddRootRow(effect);
 
         var colours = new ColourStrip
         {
             Anchor = AnchorStyles.Left,
             BackColor = Theme.Surface,
-            Colour = Color.FromArgb(seed.Red, seed.Green, seed.Blue),
         };
         _metrics.Add(() => colours.Margin = new Padding(0, 0, 0, this.Scaled(8)));
         AddRootRow(colours);
@@ -451,8 +511,6 @@ internal sealed class CustomPresetEditor : PopupForm
             Maximum = AuraState.MaxBrightness,
             AccessibleName = $"{label} - {Strings.SettingBrightness}",
             Margin = new Padding(0),
-            // A channel that has one of its own starts there, otherwise at the board-wide value.
-            Value = seed.Brightness == 0 ? current.Brightness : seed.Brightness,
         };
 
         var brightnessRow = new Layout
@@ -509,10 +567,6 @@ internal sealed class CustomPresetEditor : PopupForm
         // Debounced by the slider itself, so dragging it sends one switch when it settles rather
         // than one per pixel: the controller takes a few hundred ms per switch.
         brightness.ValueCommitted += (_, _) => RaisePreview();
-        ShowBrightnessValue(row);
-
-        // The row's own icon previews the effect in the colour picked right below it.
-        effect.Colour = colours.Colour;
         colours.ColourPicked += (_, _) =>
         {
             effect.Colour = colours.Colour;
@@ -521,8 +575,6 @@ internal sealed class CustomPresetEditor : PopupForm
         };
 
         effect.SelectionChanged += (_, _) => EffectChosen(row);
-
-        ShowColours(row);
         return row;
     }
 
@@ -706,7 +758,6 @@ internal sealed class CustomPresetEditor : PopupForm
         }
 
         NormaliseEngine();
-        FitToContent();
     }
 
     private void SaveAndClose()
@@ -1026,6 +1077,13 @@ internal sealed class CustomPresetEditor : PopupForm
     /// </summary>
     private void RaisePreview()
     {
+        // A slider held while the editor closes, or moved by a key just before, reports its last value
+        // only then, and that must not follow the lighting that is just being put back.
+        if (!IsOpen)
+        {
+            return;
+        }
+
         List<CustomPresetEntry> entries = CurrentEntries();
         if (entries.Count > 0)
         {
@@ -1121,16 +1179,12 @@ internal sealed class CustomPresetEditor : PopupForm
             _noDevices.Text = Strings.CustomPresetNoDevices;
         }
 
-        Dictionary<string, string> chosen = AuraChannelNames.All();
+        NameRows();
         foreach (ChannelRow row in _rows)
         {
-            row.Label = ChannelLabels.For(row.Device, row.ChannelInfo, row.NameDevice, chosen);
-            row.Caption.Text = row.Label;
-            row.Effect.AccessibleName = row.Label;
             row.Effect.SetItems(AuraPresets.All.Select(p => new SelectItem(p.Key, p.DisplayName, p.Mode)));
             row.Colours.AccessibleName = Strings.ColourAccessibleName;
             row.BrightnessLabel.Text = Strings.SettingBrightness;
-            row.Brightness.AccessibleName = $"{row.Label} - {Strings.SettingBrightness}";
             ShowBrightnessValue(row);
         }
 
@@ -1167,9 +1221,9 @@ internal sealed class CustomPresetEditor : PopupForm
         });
     }
 
-    protected override void OnFormClosed(FormClosedEventArgs e)
+    protected override void OnDeparted(EventArgs e)
     {
-        base.OnFormClosed(e);
+        base.OnDeparted(e);
 
         // Saving already applied and recorded the preset; anything else leaves the preview on the
         // hardware and nothing on record, so the lighting has to be put back.

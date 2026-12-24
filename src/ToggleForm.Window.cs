@@ -21,6 +21,9 @@ internal sealed partial class ToggleForm
     /// </summary>
     protected override void OnDpiChanged(DpiChangedEventArgs e)
     {
+        // Measured for the display it came from.
+        EndRowMovement();
+
         base.OnDpiChanged(e);
         QueueSettle();
     }
@@ -84,6 +87,7 @@ internal sealed partial class ToggleForm
 
         if ((settled && !clipped) || attempt >= MaxDpiSettleAttempts)
         {
+            BuildPopupsAhead();
             return;
         }
 
@@ -109,6 +113,7 @@ internal sealed partial class ToggleForm
 
         if (WindowState == FormWindowState.Minimized)
         {
+            EndRowMovement();
             HideToTray();
         }
     }
@@ -118,11 +123,22 @@ internal sealed partial class ToggleForm
         if (!_exiting && e.CloseReason == CloseReason.UserClosing && _settings.MinimiseOnClose)
         {
             e.Cancel = true;
+            EndRowMovement();
             HideToTray();
+            ClosePopups();
             return;
         }
 
         SaveWindowPosition();
+
+        // What follows can take a while. When Windows is shutting down the window may yet stay.
+        if (e.CloseReason == CloseReason.UserClosing)
+        {
+            foreach (PopupForm popup in OwnedForms.OfType<PopupForm>())
+            {
+                popup.HideAtOnce();
+            }
+        }
 
         if (_identifyCts != null)
         {
@@ -139,7 +155,7 @@ internal sealed partial class ToggleForm
         // or from one closed a moment ago, whose restore is that very continuation. Either way the
         // board ends up on a look no file describes, and the next start shows a window that
         // disagrees with it. Handled here, on the same margin as the identify pass.
-        bool previewOpen = OwnedForms.OfType<CustomPresetEditor>().Any();
+        bool previewOpen = _builtEditor is { IsOpen: true };
 
         if (previewOpen || _previewRunning || _pendingPreview != null)
         {
@@ -157,7 +173,21 @@ internal sealed partial class ToggleForm
             // state.json and the board describing the same thing.
             Settle(_runTask);
         }
+    }
 
+    /// <summary>Closes what is open over the window, which goes to the notification area without it.</summary>
+    private void ClosePopups()
+    {
+        foreach (PopupForm popup in OwnedForms.OfType<PopupForm>().Where(form => form.IsOpen))
+        {
+            popup.Close();
+        }
+    }
+
+    /// <summary>Only once it is certain: a shutdown another program calls off leaves the window, and
+    /// with it the icon and the hotkey, as they were.</summary>
+    private void OnFormClosed(object? sender, FormClosedEventArgs e)
+    {
         HotKey.Unregister(Handle);
         _tray.Visible = false;
         _tray.ContextMenuStrip?.Dispose();
@@ -171,6 +201,7 @@ internal sealed partial class ToggleForm
         _occlusion?.Dispose();
         StopDiscoveryRetry();
         StopReassert();
+        StopBuildingAhead();
         Icon?.Dispose();
         _iconOff?.Dispose();
         _iconOnTray?.Dispose();
@@ -414,25 +445,27 @@ internal sealed partial class ToggleForm
             wanted += _noticeRow.PreferredSize.Height + _noticeRow.Margin.Vertical;
         }
 
-        _sizeWithoutRows = new Size(width, wanted);
-        bool changes = _colourSlot.Turn(showColour) | _brightnessSlot.Turn(showBrightness);
-        if (changes)
-        {
-            _colourSlot.StartFromHere();
-            _brightnessSlot.StartFromHere();
-        }
+        var size = new Size(width, wanted);
+        bool sameRoom = size == _sizeWithoutRows;
+        bool changes = _colourSlot.Wanted != showColour || _brightnessSlot.Wanted != showBrightness;
+        _sizeWithoutRows = size;
+        _colourSlot.Wanted = showColour;
+        _brightnessSlot.Wanted = showBrightness;
 
-        if (changes && Opacity > 0 && WindowState == FormWindowState.Normal)
+        if (changes || !sameRoom || !_rows.Moving)
         {
-            _rows.Restart(Motion.Rows);
-        }
-        else if (changes)
-        {
-            _rows.Set(1);
-        }
-        else
-        {
-            FitRows();
+            _curtain.Aim(showColour, showBrightness, _colourSlot.FullHeight, _brightnessSlot.FullHeight);
+
+            // The reason for a missing controller stands below the rows and would have to travel too.
+            if (changes && Visible && Opacity > 0 && WindowState == FormWindowState.Normal && !_noticeRow.Visible && Motion.Allowed)
+            {
+                LayOutForMovement();
+                _rows.Restart(Motion.Rows);
+            }
+            else
+            {
+                _rows.Set(1);
+            }
         }
 
         Trace($"ResizeToContent {width}x{wanted} -> {ClientSize}");
@@ -450,32 +483,106 @@ internal sealed partial class ToggleForm
     /// <summary>What the window needs with neither the chips nor the brightness row.</summary>
     private Size _sizeWithoutRows;
 
-    /// <summary>
-    /// Gives the chips and the brightness row the height they have reached and the window exactly the
-    /// rest, so nothing above them moves while they slide.
-    /// </summary>
+    private readonly Curtain _curtain = new();
+
+    /// <summary>Whether the rows are laid out for a movement: both at full size, the window's edge
+    /// free to pass over them.</summary>
+    private bool _laidOutForMovement;
+
+    /// <summary>The working area to stay in while the window grows, taken once: asking Windows for its
+    /// displays at every step costs more than the step.</summary>
+    private Rectangle? _roomForRows;
+
+    private void LayOutForMovement()
+    {
+        if (!_laidOutForMovement)
+        {
+            _layout.SuspendLayout();
+            _laidOutForMovement = true;
+            _occlusion?.Hold(true);
+        }
+
+        _roomForRows = !_userMoving && OnlyScreen() is { } screen ? screen.WorkingArea : null;
+        _layout.Dock = DockStyle.None;
+        _layout.Bounds = new Rectangle(Padding.Left, Padding.Top, _sizeWithoutRows.Width - Padding.Horizontal,
+            _sizeWithoutRows.Height - Padding.Vertical + _colourSlot.FullHeight + _brightnessSlot.FullHeight);
+        _colourSlot.Take(room: true);
+        _brightnessSlot.Take(room: true);
+        _layout.ResumeLayout(true);
+        _layout.SuspendLayout();
+    }
+
+    /// <summary>Takes the rows to where they are going at once, the window being about to disappear.</summary>
+    private void EndRowMovement()
+    {
+        if (_rows.Moving)
+        {
+            _rows.Set(1);
+        }
+    }
+
+    /// <summary>Takes the window's edge, and the brightness row where it travels, to where the
+    /// movement has got to.</summary>
     private void FitRows()
     {
-        _layout.SuspendLayout();
+        _curtain.MoveTo(_rows.Value);
+        if (!_rows.Moving)
+        {
+            SettleRows();
+            return;
+        }
+
+        _brightnessSlot.Top = _colourSlot.Top + _curtain.Top;
+
+        var frame = Size - ClientSize;
+        var size = new Size(_sizeWithoutRows.Width + frame.Width, _sizeWithoutRows.Height + _curtain.Height + frame.Height);
+        Point at = _roomForRows is { } room && !_userMoving ? Within(room, size) : Location;
+        SetBounds(at.X, at.Y, size.Width, size.Height);
+
+        // What came to light is painted with the edge rather than when the queue runs empty.
+        const uint PaintWhatIsDue = 0x0080 | 0x0100; // RDW_ALLCHILDREN|UPDATENOW
+        RedrawWindow(Handle, IntPtr.Zero, IntPtr.Zero, PaintWhatIsDue);
+    }
+
+    /// <summary>
+    /// Hands the rows back to the ordinary layout: each has its height or is gone, and nothing in the
+    /// window moves by it.
+    /// </summary>
+    private void SettleRows()
+    {
+        if (!_laidOutForMovement)
+        {
+            _layout.SuspendLayout();
+        }
+
         try
         {
-            var wanted = new Size(_sizeWithoutRows.Width,
-                _sizeWithoutRows.Height + _colourSlot.Fit(_rows.Value, _rows.Moving) + _brightnessSlot.Fit(_rows.Value, _rows.Moving));
+            _colourSlot.Take(_colourSlot.Wanted);
+            _brightnessSlot.Take(_brightnessSlot.Wanted);
+            var wanted = new Size(_sizeWithoutRows.Width, _sizeWithoutRows.Height + _curtain.Height);
             if (ClientSize != wanted)
             {
                 ClientSize = wanted;
                 KeepOnScreen();
             }
+
+            _layout.Dock = DockStyle.Fill;
         }
         finally
         {
             _layout.ResumeLayout(true);
         }
 
-        // With the window's new edge rather than when the queue runs empty.
-        _colourSlot.Refresh();
-        _brightnessSlot.Refresh();
+        if (_laidOutForMovement)
+        {
+            _laidOutForMovement = false;
+            _occlusion?.Hold(false);
+        }
     }
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool RedrawWindow(IntPtr window, IntPtr area, IntPtr region, uint flags);
 
     /// <summary>
     /// How far each visible top-row/colour-strip control's right edge sits past the content box,
@@ -532,16 +639,23 @@ internal sealed partial class ToggleForm
             return;
         }
 
-        if (Screen.AllScreens.Count(display => display.Bounds.IntersectsWith(Bounds)) > 1)
+        if (OnlyScreen() is { } screen)
         {
-            return;
+            Location = Within(screen.WorkingArea, Size);
         }
-
-        Rectangle screen = Screen.FromControl(this).WorkingArea;
-        Location = new Point(
-            Math.Max(screen.Left, Math.Min(Location.X, screen.Right - Width)),
-            Math.Max(screen.Top, Math.Min(Location.Y, screen.Bottom - Height)));
     }
+
+    /// <summary>The display the window is on, or null while it lies across two.</summary>
+    private Screen? OnlyScreen()
+    {
+        List<Screen> touched = Screen.AllScreens.Where(display => display.Bounds.IntersectsWith(Bounds)).ToList();
+        return touched.Count > 1 ? null : Screen.FromControl(this);
+    }
+
+    /// <summary>The place nearest to the window's own where it lies in the area whole.</summary>
+    private Point Within(Rectangle area, Size size) => new(
+        Math.Max(area.Left, Math.Min(Location.X, area.Right - size.Width)),
+        Math.Max(area.Top, Math.Min(Location.Y, area.Bottom - size.Height)));
 
     /// <summary>
     /// Sizes every fixed distance for the display the window is on. Computed from the constants

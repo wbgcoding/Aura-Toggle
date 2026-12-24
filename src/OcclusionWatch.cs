@@ -85,7 +85,28 @@ internal sealed class OcclusionWatch : IDisposable
         _target.SizeChanged -= OnOwnChange;
     }
 
-    private void OnOwnChange(object? sender, EventArgs e) => Queue();
+    private bool _held;
+
+    /// <summary>
+    /// Leaves out the window's own changes for as long as it is changing by itself: a look at every
+    /// window on the desktop at each step of a movement would hold the movement up.
+    /// </summary>
+    public void Hold(bool hold)
+    {
+        _held = hold;
+        if (!hold)
+        {
+            Queue();
+        }
+    }
+
+    private void OnOwnChange(object? sender, EventArgs e)
+    {
+        if (!_held)
+        {
+            Queue();
+        }
+    }
 
     private void OnFormVisibleChanged(object? sender, EventArgs e) => SyncHooks();
 

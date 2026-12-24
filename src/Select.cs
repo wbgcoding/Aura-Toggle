@@ -55,6 +55,8 @@ internal sealed class Select : FlatControl
         Radius = 9;
         DesignHeight = 34;
         AccessibleRole = AccessibleRole.ComboBox;
+        // Every press opens or closes the list; as a double click the second of two quick ones would be lost.
+        SetStyle(ControlStyles.StandardDoubleClick, false);
         _turn = new Glide(this, "turn", Invalidate);
     }
 
@@ -277,22 +279,16 @@ internal sealed class Select : FlatControl
 #endif
 
     /// <summary>
-    /// Whether this control's list was up when the mouse went down on it, or had closed a moment
-    /// before. A second click on a drop down means "close it", not "open it again".
+    /// Whether this control's list was up when the mouse went down on it, or closed on that very
+    /// press. Such a click on a drop down means "close it", not "open it again".
     /// </summary>
     private bool _closeOnClick;
 
-    /// <summary>When this control's list last closed, <see cref="Environment.TickCount64"/>.</summary>
-    private long _popupClosedAt;
-
-    /// <summary>How long after the list closed a press on this control still counts as closing it:
-    /// Windows can hand the focus back, and so close the list, before the press is handled.</summary>
-    private const int ReopenGuardMs = 250;
+    private ReopenGuard _reopenGuard;
 
     protected override void OnMouseDown(MouseEventArgs e)
     {
-        _closeOnClick = _popup is { IsDisposed: false } ||
-            Environment.TickCount64 - _popupClosedAt < ReopenGuardMs;
+        _closeOnClick = _popup is { IsDisposed: false } || _reopenGuard.PressClosedIt();
         base.OnMouseDown(e);
     }
 
@@ -359,7 +355,7 @@ internal sealed class Select : FlatControl
             if (_popup == popup)
             {
                 _popup = null;
-                _popupClosedAt = Environment.TickCount64;
+                _reopenGuard.NoteClosed();
                 _turn.To(0, Motion.Move);
             }
 
