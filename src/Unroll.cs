@@ -263,14 +263,10 @@ internal sealed class Unroll : NativeWindow, IDisposable
 
         g.Flush(FlushIntention.Sync);
 
-        double elapsed = Stopwatch.GetElapsedTime(_started).TotalMilliseconds;
-        double opacity = _opening
-            ? Math.Min(1, Math.Max(_from, elapsed / 80))
-            : 1 - Math.Min(1, elapsed / _duration * 0.9);
         var at = new Point(_bounds.X - _margin, _bounds.Y - _margin);
         var size = new Size(_bounds.Width + (_margin * 2), _bounds.Height + (_margin * 2));
         Point origin = Point.Empty;
-        var blend = new BlendFunction { SourceConstantAlpha = (byte)Math.Round(opacity * 255), AlphaFormat = 1 };
+        var blend = new BlendFunction { SourceConstantAlpha = 255, AlphaFormat = 1 };
         UpdateLayeredWindow(Handle, IntPtr.Zero, ref at, ref size, _dc, ref origin, 0, ref blend, 2); // ULW_ALPHA
 #if REVIEW
         SteppedForReview?.Invoke(this, value);
