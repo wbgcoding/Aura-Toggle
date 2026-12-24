@@ -1,5 +1,4 @@
 using System;
-using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
 
@@ -83,6 +82,35 @@ internal static class Motion
 }
 
 /// <summary>
+/// How far a movement has come, counted in the frames it was shown in. When the program was busy for
+/// a moment the movement waits for it and goes on from where it was last seen; measured against the
+/// clock on the wall it would skip that part of the way.
+/// </summary>
+internal struct Pace
+{
+    /// <summary>The most one frame moves on by: two frames of a 60 Hz screen and a little.</summary>
+    internal const double LongestStepMs = 36;
+
+    private double _last;
+
+    /// <summary>The time the movement has been under way, in milliseconds.</summary>
+    public double Done { get; private set; }
+
+    public void Start(double now)
+    {
+        Done = 0;
+        _last = now;
+    }
+
+    /// <param name="at">The moment the frame stands for, see <see cref="FrameClock.At"/>.</param>
+    public void Advance(double at)
+    {
+        Done += Math.Clamp(at - _last, 0, LongestStepMs);
+        _last = Math.Max(at, _last);
+    }
+}
+
+/// <summary>
 /// One number of a control that moves to a new value instead of jumping there. A new target taken
 /// up on the way continues from where the number is. With movement off, or while the control cannot
 /// be seen, it arrives at once.
@@ -94,7 +122,7 @@ internal sealed class Glide : IDisposable
     private FrameClock? _frames;
     private float _from;
     private float _target;
-    private long _started;
+    private Pace _pace;
     private int _duration;
 
     /// <param name="name">What moves, for telling the parts of one control apart.</param>
@@ -112,7 +140,7 @@ internal sealed class Glide : IDisposable
     public bool Moving { get; private set; }
 
     public float Value => Moving
-        ? _from + ((_target - _from) * Motion.Ease(Stopwatch.GetElapsedTime(_started).TotalMilliseconds / _duration))
+        ? _from + ((_target - _from) * Motion.Ease(_pace.Done / _duration))
         : _target;
 
     public void To(float target, int milliseconds)
@@ -131,7 +159,7 @@ internal sealed class Glide : IDisposable
         _from = Value;
         _target = target;
         _duration = milliseconds;
-        _started = Stopwatch.GetTimestamp();
+        _pace.Start(FrameClock.Now());
         Moving = true;
         _frames ??= new FrameClock(_owner, Step);
         _frames.Enabled = true;
@@ -156,7 +184,8 @@ internal sealed class Glide : IDisposable
 
     private void Step()
     {
-        if (Stopwatch.GetElapsedTime(_started).TotalMilliseconds >= _duration)
+        _pace.Advance(_frames!.At);
+        if (_pace.Done >= _duration)
         {
             Stop();
         }

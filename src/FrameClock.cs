@@ -202,7 +202,8 @@ internal sealed class FrameClock : IDisposable
         }
     }
 
-    private static double Now() => Stopwatch.GetTimestamp() * 1000.0 / Stopwatch.Frequency;
+    /// <summary>The clock <see cref="At"/> is read from, in milliseconds.</summary>
+    internal static double Now() => Stopwatch.GetTimestamp() * 1000.0 / Stopwatch.Frequency;
 
     /// <summary>
     /// The time of the last vertical blank and the screen's refresh period, both in
