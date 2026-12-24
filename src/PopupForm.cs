@@ -40,12 +40,168 @@ internal abstract class PopupForm : Form
         {
             CreateParams parameters = base.CreateParams;
             parameters.ClassStyle |= 0x00020000; // CS_DROPSHADOW
+            if (_seeThrough)
+            {
+                parameters.ExStyle |= 0x00080000; // WS_EX_LAYERED
+            }
+
             return parameters;
         }
     }
 
+    /// <summary>Whether this rolls out of its control and back into it, see <see cref="Unroll"/>.</summary>
+    protected virtual bool Unrolls => true;
+
+    /// <summary>Whether it stands above the control it opened from, for want of room below.</summary>
+    internal bool OpensUpwards { get; private set; }
+
+    /// <summary>The movement opening this, while it runs.</summary>
+    private Unroll? _opening;
+
+    /// <summary>Whether the window can be made see-through, which it is while its picture rolls out.
+    /// Settled as the window is created; with movement off it stays an ordinary one.</summary>
+    private bool _seeThrough;
+
+    private bool _shownBefore;
+
+    /// <summary>Whether any of this has been seen. Closed before that, there is nothing to roll in.</summary>
+    private bool _rolledOut;
+
+    protected override void CreateHandle()
+    {
+        _seeThrough = Unrolls && Motion.Allowed;
+        base.CreateHandle();
+    }
+
+    protected override void SetVisibleCore(bool value)
+    {
+        bool rollsOut = value && !_shownBefore && !IsDisposed;
+        if (rollsOut)
+        {
+            _shownBefore = true;
+            if (!IsHandleCreated)
+            {
+                CreateHandle();
+            }
+
+            rollsOut = _seeThrough;
+            if (rollsOut)
+            {
+                // Not quite clear: at zero, clicks would go through to the window below.
+                SetOpacity(1);
+            }
+        }
+
+        if (value && IsHandleCreated && Owner is { IsHandleCreated: true } home)
+        {
+            StandInFrontOf(home);
+        }
+
+        base.SetVisibleCore(value);
+
+        if (rollsOut && IsHandleCreated)
+        {
+            // Posted: activated and, on a display at another scale, fitted by the time it runs.
+            BeginInvoke(RollOut);
+        }
+    }
+
+    /// <summary>
+    /// Keeps this above a window that is always on top. Windows hands that on by itself only to a
+    /// popup created for its owner: one created before it was given its owner, as the settings
+    /// panel is, opened behind the window.
+    /// </summary>
+    private void StandInFrontOf(Form home)
+    {
+        if (Unroll.TopMostOf(home.Handle) != 0 && Unroll.TopMostOf(Handle) == 0)
+        {
+            const uint OrderOnly = 0x0001 | 0x0002 | 0x0010; // SWP_NOSIZE|NOMOVE|NOACTIVATE
+            SetWindowPos(Handle, new IntPtr(-1), 0, 0, 0, 0, OrderOnly); // HWND_TOPMOST
+        }
+    }
+
+    private void RollOut()
+    {
+        if (IsDisposed || !IsHandleCreated)
+        {
+            return;
+        }
+
+        if (Visible && !_leaving)
+        {
+            _rolledOut = true;
+            _opening = Unroll.Open(this, ShowWhole);
+        }
+
+        if (_opening == null)
+        {
+            ShowWhole();
+        }
+    }
+
+    /// <summary>
+    /// Makes this an ordinary window again, shadow and corners included, painted before the picture
+    /// in front of it goes.
+    /// </summary>
+    private void ShowWhole()
+    {
+        if (!_seeThrough || !IsHandleCreated)
+        {
+            return;
+        }
+
+        const uint InvalidateEraseAllNow = 0x0001 | 0x0004 | 0x0080 | 0x0100; // RDW_INVALIDATE|ERASE|ALLCHILDREN|UPDATENOW
+
+        SetOpacity(255);
+        _seeThrough = false;
+        UpdateStyles();
+        RedrawWindow(Handle, IntPtr.Zero, IntPtr.Zero, InvalidateEraseAllNow);
+    }
+
+    /// <summary>Set once this is on its way out, so nothing starts to open it any more.</summary>
+    private bool _leaving;
+
+    /// <summary>Shows this whole at once: whoever is already using it must see what it does.</summary>
+    private void EndRollOut()
+    {
+        _opening?.Finish();
+        _opening = null;
+    }
+
+    private void SetOpacity(byte opacity)
+    {
+        if (_seeThrough && IsHandleCreated)
+        {
+            SetLayeredWindowAttributes(Handle, 0, opacity, 2); // LWA_ALPHA
+        }
+    }
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool SetLayeredWindowAttributes(IntPtr window, uint key, byte alpha, uint flags);
+
+    protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
+    {
+        EndRollOut();
+        return base.ProcessCmdKey(ref msg, keyData);
+    }
+
+    protected override void OnSizeChanged(EventArgs e)
+    {
+        // The picture shows the size it started with.
+        EndRollOut();
+        base.OnSizeChanged(e);
+    }
+
     protected override void WndProc(ref Message m)
     {
+        // A button pressed on this (WM_LBUTTONDOWN, WM_RBUTTONDOWN) or on a control in it
+        // (WM_PARENTNOTIFY).
+        if (m.Msg is 0x0201 or 0x0204 || (m.Msg == 0x0210 && (m.WParam.ToInt64() & 0xFFFF) is 0x0201 or 0x0204))
+        {
+            EndRollOut();
+        }
+
         // WM_ACTIVATE losing the activation: when it went to another program, the main window
         // has to drop the active caption it kept while this was open: see CaptionKeeper.
         if (m.Msg == 0x0006 && (m.WParam.ToInt64() & 0xFFFF) == 0)
@@ -86,6 +242,7 @@ internal abstract class PopupForm : Form
         base.OnHandleCreated(e);
         Theme.RoundWindowCorners(Handle);
         Theme.NoOpenCloseAnimation(Handle);
+        SetOpacity(255);
 
         // Opened on a display at another scale than the one the process started on: the window is
         // created at that display's dpi straight away, so no WM_DPICHANGED ever arrives, yet every
@@ -118,6 +275,14 @@ internal abstract class PopupForm : Form
             return;
         }
 
+        // Before the focus moves on: the picture is of the popup as it was used.
+        _leaving = true;
+        if (_rolledOut && Visible && Motion.Allowed && e.CloseReason == CloseReason.UserClosing
+            && Owner is { IsDisposed: false, Visible: true } home)
+        {
+            Unroll.Close(this, home, _opening);
+        }
+
         if (ActiveForm == this && Owner is { IsDisposed: false, Visible: true } owner)
         {
             owner.Activate();
@@ -132,6 +297,9 @@ internal abstract class PopupForm : Form
             SetWindowPos(Handle, IntPtr.Zero, 0, 0, 0, 0, HideNoActivate);
             Trace("hidden for close");
         }
+
+        _opening?.Dispose();
+        _opening = null;
     }
 
     [DllImport("user32.dll")]
@@ -181,6 +349,12 @@ internal abstract class PopupForm : Form
     protected override void Dispose(bool disposing)
     {
         Trace("dispose");
+        if (disposing)
+        {
+            _opening?.Dispose();
+            _opening = null;
+        }
+
         base.Dispose(disposing);
     }
 
@@ -265,7 +439,8 @@ internal abstract class PopupForm : Form
     protected void Place(Point at, int flipAbove = 0, int? horizontalMargin = null, Rectangle? screen = null)
     {
         Rectangle bounds = screen ?? Screen.FromPoint(at).WorkingArea;
-        int y = flipAbove > 0 && at.Y + Height > bounds.Bottom ? at.Y - Height - flipAbove : at.Y;
+        OpensUpwards = flipAbove > 0 && at.Y + Height > bounds.Bottom;
+        int y = OpensUpwards ? at.Y - Height - flipAbove : at.Y;
 
         Location = OnScreen(new Point(at.X, y), bounds, horizontalMargin);
     }

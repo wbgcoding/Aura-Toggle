@@ -1,6 +1,7 @@
 using System;
 using System.Drawing;
 using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Threading;
 using System.Windows.Forms;
 using Xunit;
@@ -29,6 +30,51 @@ public class MotionTests
 
         Assert.True(Motion.Ease(0.5) > 0.5f, "starts too slowly");
     }
+
+    [Fact]
+    public void TheClosingCurveStartsGentlyAndArrives()
+    {
+        Assert.Equal(0f, Motion.EaseIn(0));
+        Assert.Equal(1f, Motion.EaseIn(1));
+        Assert.Equal(1f, Motion.EaseIn(4));
+        Assert.True(Motion.EaseIn(0.5) < 0.5f, "starts too quickly");
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void APopupStandsWholeAtItsFullSizeOnceOpened(bool moving)
+    {
+        OnSta(() =>
+        {
+            Motion.AllowedForReview = moving;
+            try
+            {
+                using var popup = new RenamePopup("Channel") { Location = new Point(-4000, -4000) };
+                Size size = popup.Size;
+                popup.Show();
+                long started = Environment.TickCount64;
+                while (Environment.TickCount64 - started < 1500)
+                {
+                    Application.DoEvents();
+                    Thread.Sleep(5);
+                }
+
+                Assert.True(popup.Visible);
+                Assert.Equal(size, popup.Size);
+                Assert.False(GetLayeredWindowAttributes(popup.Handle, out _, out _, out _), "still a see-through window");
+                popup.Close();
+            }
+            finally
+            {
+                Motion.AllowedForReview = null;
+            }
+        });
+    }
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetLayeredWindowAttributes(IntPtr window, out uint key, out byte alpha, out uint flags);
 
     [Fact]
     public void APartNobodySeesArrivesAtOnce()

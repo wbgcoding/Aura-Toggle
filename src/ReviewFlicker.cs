@@ -15,12 +15,16 @@ internal static partial class Program
     /// two flips the panel may only ever show the picture from before or the one from after.
     /// "flicker editor" does the same with the preset editor, whose rows come and go with the effect.
     /// "flicker brightness" moves the main window's slider while every switch takes 400 ms, as on a
-    /// board with several channels.
+    /// board with several channels. "flicker popups" opens and closes the effect list and the settings
+    /// panel in turn, for a recording of how they roll out and back in; "flicker still" does it with movement off, for comparison.
     /// </summary>
     private static int ReviewFlicker(string what)
     {
         bool presetEditor = what == "editor";
         ApplicationConfiguration.Initialize();
+#pragma warning disable WFO5001 // colour mode support is still marked experimental
+        Application.SetColorMode(SystemColorMode.System);
+#pragma warning restore WFO5001
         ToggleForm.ReviewDevices = ReviewControllers();
 
         // A running animation behind the panel would make every frame differ.
@@ -57,6 +61,29 @@ internal static partial class Program
                 {
                     form.StepBrightnessForReview();
                     await Task.Delay(1200);
+                }
+
+                return;
+            }
+
+            if (what is "popups" or "still")
+            {
+                Motion.AllowedForReview = what == "popups";
+                await Task.Delay(1500);
+                for (int i = 0; i < 6; i++)
+                {
+                    if (i % 2 == 0)
+                    {
+                        form.ClickEffectsForReview();
+                    }
+                    else
+                    {
+                        form.OpenSettingsForReview();
+                    }
+
+                    await Task.Delay(700);
+                    Application.OpenForms.OfType<PopupForm>().FirstOrDefault(popup => popup.Visible)?.Close();
+                    await Task.Delay(700);
                 }
 
                 return;

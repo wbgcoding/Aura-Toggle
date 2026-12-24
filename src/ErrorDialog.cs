@@ -13,6 +13,9 @@ namespace AuraToggle;
 /// </summary>
 internal sealed class ErrorDialog : PopupForm
 {
+    /// <summary>It belongs to no control it could come out of, and an error has to be there at once.</summary>
+    protected override bool Unrolls => false;
+
     private const int PadAt96 = 16;
     private const int DialogWidthAt96 = 380;
     private const int DetailsHeightAt96 = 140;

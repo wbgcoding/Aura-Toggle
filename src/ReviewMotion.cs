@@ -169,12 +169,91 @@ internal static partial class Program
             }
 
             Glide.SteppedForReview = null;
+            exitCode |= await ReviewUnroll(form, "list", form.ClickEffectsForReview, folder, lines);
+            exitCode |= await ReviewUnroll(form, "settings", form.OpenSettingsForReview, folder, lines);
             File.WriteAllLines(Path.Combine(folder, "aura-motion.txt"), lines);
             Environment.Exit(exitCode);
         };
 
         Application.Run(form);
         return exitCode;
+    }
+
+    /// <summary>
+    /// A popup rolled out and back in, opened again while it still rolls in, and opened with movement
+    /// switched off, where it has to stand there without a single step.
+    /// </summary>
+    private static async Task<int> ReviewUnroll(ToggleForm form, string name, Action open, string folder, List<string> lines)
+    {
+        var steps = new List<(double At, float Value, bool Opening)>();
+        long started = 0;
+        Unroll.SteppedForReview = (unroll, value) =>
+            steps.Add((Stopwatch.GetElapsedTime(started).TotalMilliseconds, value, unroll.OpeningForReview));
+
+        PopupForm? Shown() => Application.OpenForms.OfType<PopupForm>().FirstOrDefault(popup => popup.Visible);
+
+        async Task<List<(double At, float Value, bool Opening)>> Run(Action act, int wait = 700)
+        {
+            steps.Clear();
+            started = Stopwatch.GetTimestamp();
+            act();
+            await Task.Delay(wait);
+            return steps.ToList();
+        }
+
+        form.Activate();
+        List<(double At, float Value, bool Opening)> there = await Run(open);
+        Size size = Shown()?.Size ?? Size.Empty;
+
+        // The window is kept in front here, which its popups have to be as well or they open behind it.
+        bool inFront = Shown() is { } shown && Unroll.TopMostOf(form.Handle) == Unroll.TopMostOf(shown.Handle);
+        List<(double At, float Value, bool Opening)> back = await Run(() => Shown()?.Close());
+
+        await Run(open);
+        await Run(() => Shown()?.Close(), 90);
+        List<(double At, float Value, bool Opening)> turned = (await Run(open)).Where(step => step.Opening).ToList();
+        await Run(() => Shown()?.Close());
+
+        Motion.AllowedForReview = false;
+        List<(double At, float Value, bool Opening)> still = await Run(open);
+        Size without = Shown()?.Size ?? Size.Empty;
+        still.AddRange(await Run(() => Shown()?.Close()));
+        Motion.AllowedForReview = true;
+        Unroll.SteppedForReview = null;
+
+        float jump = there.Zip(there.Skip(1)).Concat(back.Zip(back.Skip(1)))
+            .Select(pair => Math.Abs(pair.Second.Value - pair.First.Value)).DefaultIfEmpty(1).Max();
+
+        // The gear takes a click this soon after a close for the second half of the same one.
+        bool continued = name == "settings" ? turned.Count == 0 : turned.Count > 0 && turned[0].Value > 0.1f;
+        bool ok = there.Count >= 5 && back.Count >= 5 && there[^1].Value == 1 && back[^1].Value == 0
+            && jump < 0.5f && continued && still.Count == 0
+            && size == without && !size.IsEmpty && inFront;
+        lines.Add($"{(ok ? "PASS" : "FAIL")} unroll {name}: {there.Count} frames in {there.LastOrDefault().At:0} ms, "
+            + $"back {back.Count} in {back.LastOrDefault().At:0} ms (largest step {jump:0.00}), opened again "
+            + $"{(turned.Count == 0 ? "not at all" : $"from {turned[0].Value:0.00}")}, movement off {still.Count}, size {size.Width}x{size.Height} and {without.Width}x{without.Height}, "
+            + (inFront ? "in front" : "BEHIND the window"));
+
+        object Phase(string phase, List<(double At, float Value, bool Opening)> run) => new
+        {
+            name = phase,
+            frames = run.Select(step => new
+            {
+                t = step.At,
+                boxes = new Dictionary<string, float[]> { ["popup"] = [0, 0, size.Width, step.Value * size.Height] },
+            }),
+        };
+
+        File.WriteAllText(Path.Combine(folder, $"aura-motion-unroll-{name}.frames.json"), JsonSerializer.Serialize(new
+        {
+            surface = "unroll-" + name,
+            size = $"{form.DeviceDpi} dpi",
+            trigger = "popup",
+            restores = false,
+            elements = new Dictionary<string, object> { ["popup"] = new { name = "popup", parent = "", interactive = false } },
+            phases = new[] { Phase("open", there), Phase("close", back) },
+        }));
+        return ok ? 0 : 1;
     }
 
     private static IEnumerable<Control> Parts(Control parent) =>

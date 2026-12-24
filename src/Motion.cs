@@ -19,6 +19,12 @@ internal static class Motion
     /// <summary>The big button changing to another picture.</summary>
     public const int Picture = 240;
 
+    /// <summary>A list or panel rolling out of its control.</summary>
+    public const int UnrollOpen = 240;
+
+    /// <summary>The same rolling back in.</summary>
+    public const int UnrollClose = 220;
+
     /// <summary>A field refusing what was typed.</summary>
     public const int Refuse = 280;
 
@@ -51,6 +57,13 @@ internal static class Motion
     {
         double left = 1 - Math.Clamp(part, 0, 1);
         return (float)(1 - (left * left * left));
+    }
+
+    /// <summary>Gentle at first and quick at the end, for something leaving.</summary>
+    public static float EaseIn(double part)
+    {
+        double done = Math.Clamp(part, 0, 1);
+        return (float)(done * done);
     }
 
     private const uint GetClientAreaAnimation = 0x1042; // SPI_GETCLIENTAREAANIMATION

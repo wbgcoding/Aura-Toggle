@@ -13,6 +13,7 @@ All notable changes to this project are documented here. The format follows
 - Small grey text, the labels on blue and red buttons, text field borders and the keyboard focus ring stand out more clearly in both themes
 - The app follows the contrast themes of Windows
 - Switches, the big button, the colour ring, arrows and the gear move briefly instead of jumping, unless Windows has its animation effects turned off
+- Lists, the settings panel and the other small windows roll out of their control and back into it
 
 ### Fixed
 
