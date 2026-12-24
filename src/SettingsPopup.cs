@@ -647,7 +647,7 @@ internal sealed class SettingsPopup : PopupForm
     /// Opens the panel below the gear. It is deliberately not modal: clicking anywhere else,
     /// including the window behind it, dismisses it.
     /// </summary>
-    public void Open(Point at, IWin32Window owner)
+    public void Open(Point at, IWin32Window owner, Control? opener = null)
     {
         // Right edge on at.X, which already sits a few pixels inside the window's own right edge
         // (see ToggleForm.OnSettingsClick), so the panel covers the button below the gear whole and
@@ -660,6 +660,7 @@ internal sealed class SettingsPopup : PopupForm
         // all: roughly centred under it with most of it hanging off the window, on exactly one
         // monitor in a multi-monitor layout and nowhere else, which is what made it so easy to
         // miss until someone had that layout.
+        Opener = opener;
         _anchor = at;
         _anchorScreen = Screen.FromHandle(owner.Handle).WorkingArea;
         _anchored = true;
@@ -813,6 +814,9 @@ internal sealed class SettingsPopup : PopupForm
 
             switch (ActiveForm)
             {
+                case null when StaysJustOpened:
+                    Activate();
+                    break;
                 case null:
                     Close();
                     break;

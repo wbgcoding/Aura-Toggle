@@ -1,4 +1,5 @@
 using System;
+using System.ComponentModel;
 using System.Drawing;
 using System.IO;
 using System.Linq;
@@ -79,6 +80,7 @@ internal abstract class PopupForm : Form
         if (rollsOut)
         {
             _shownBefore = true;
+            _shownAt = Environment.TickCount64;
             if (!IsHandleCreated)
             {
                 CreateHandle();
@@ -157,6 +159,24 @@ internal abstract class PopupForm : Form
         UpdateStyles();
         RedrawWindow(Handle, IntPtr.Zero, IntPtr.Zero, InvalidateEraseAllNow);
     }
+
+    private long _shownAt;
+
+    /// <summary>
+    /// Whether this opened so recently that losing the focus is not the user dismissing it: another
+    /// program coming to the front by itself, or the second half of a double click on
+    /// <see cref="Opener"/>. A press anywhere else dismisses it as always.
+    /// </summary>
+    protected bool StaysJustOpened => JustOpened && (MouseButtons == MouseButtons.None || PointerOnOpener);
+
+    public bool JustOpened => Environment.TickCount64 - _shownAt < SystemInformation.DoubleClickTime;
+
+    /// <summary>The control this opened from, where a quick second press belongs to the first.</summary>
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    public Control? Opener { private get; set; }
+
+    private bool PointerOnOpener => Opener is { IsDisposed: false, IsHandleCreated: true } opener
+        && opener.RectangleToScreen(opener.ClientRectangle).Contains(MousePosition);
 
     /// <summary>Set once this is on its way out, so nothing starts to open it any more.</summary>
     private bool _leaving;
@@ -377,6 +397,9 @@ internal abstract class PopupForm : Form
     }
 
 #if REVIEW
+    /// <summary>Surface tool only: whether the opening is over and this is an ordinary window.</summary>
+    internal bool WholeForReview => !_seeThrough;
+
     [DllImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool IsWindowVisible(IntPtr window);
@@ -398,10 +421,18 @@ internal abstract class PopupForm : Form
         BeginInvoke(() =>
         {
             // Activated again in the meantime (a click straight back into it): stays open.
-            if (!IsDisposed && ActiveForm != this)
+            if (IsDisposed || ActiveForm == this)
             {
-                Close();
+                return;
             }
+
+            if (StaysJustOpened)
+            {
+                Activate();
+                return;
+            }
+
+            Close();
         });
     }
 

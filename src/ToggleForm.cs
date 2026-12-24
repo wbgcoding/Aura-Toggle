@@ -194,6 +194,16 @@ internal sealed partial class ToggleForm : Form
     /// <summary>When the settings panel last closed, so the gear does not immediately reopen it.</summary>
     private long _settingsClosedAt;
 
+    /// <summary>How long after the panel closed a press on the gear still counts as closing it:
+    /// Windows can hand the focus back, and so close it, before the press is handled.</summary>
+    private const int ReopenGuardMs = 250;
+
+    /// <summary>Whether the press on the gear that is under way closes the panel.</summary>
+    private bool _gearCloses;
+
+    /// <summary>Whether it does nothing at all.</summary>
+    private bool _gearIdle;
+
     /// <summary>Set once <see cref="Reveal"/> has actually shown the window: guards against the
     /// 500 ms backstop timer and the post-discovery call both firing.</summary>
     private bool _revealed;
@@ -280,6 +290,8 @@ internal sealed partial class ToggleForm : Form
 
         _gear.AccessibleName = Strings.SettingsAccessibleName;
         _gear.Click += OnSettingsClick;
+        _gear.MouseDown += OnGearDown;
+        _gear.MouseUp += (_, _) => _gearIdle = _gearCloses = false;
 
         // A display-scale change reaches these two in their own time: WinForms updates a child's
         // own dpi and replaces its font after this window has already been told, so the widths
@@ -1000,20 +1012,33 @@ internal sealed partial class ToggleForm : Form
     }
 
     /// <summary>
+    /// Pressing the gear while the panel is open takes the focus from it, so it has already closed by
+    /// the time the button is let go, however long that takes. What the click means is settled here.
+    /// </summary>
+    private void OnGearDown(object? sender, MouseEventArgs e)
+    {
+        // The second half of a double click changes nothing: the panel has only just opened.
+        _gearIdle = _settingsPopup?.JustOpened ?? false;
+        _gearCloses = _settingsPopup != null || Environment.TickCount64 - _settingsClosedAt < ReopenGuardMs;
+    }
+
+    /// <summary>
     /// Opens the settings panel. It is not modal, so clicking anywhere else dismisses it.
     /// </summary>
     private void OnSettingsClick(object? sender, EventArgs e)
     {
+        if (_gearIdle)
+        {
+            return;
+        }
+
         if (_settingsPopup != null)
         {
             _settingsPopup.Close();
             return;
         }
 
-        // Pressing the gear while the panel is open deactivates it, so it has already closed and
-        // cleared itself by the time this click arrives, and the guard above would reopen it.
-        // A click that lands right after that close is the second half of the same gesture.
-        if (Environment.TickCount64 - _settingsClosedAt < 250)
+        if (_gearCloses)
         {
             return;
         }
@@ -1072,7 +1097,7 @@ internal sealed partial class ToggleForm : Form
             this.RectangleToScreen(this.ClientRectangle).Right - this.Scaled(SettingsEdgeGap),
             _gear.PointToScreen(new Point(0, _gear.Height + this.Scaled(6))).Y);
         _gear.Turned = true;
-        popup.Open(anchor, this);
+        popup.Open(anchor, this, _gear);
     }
 
 #if REVIEW
