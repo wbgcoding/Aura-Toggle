@@ -1,0 +1,296 @@
+using System;
+using System.Drawing;
+using System.IO;
+using System.Linq;
+using System.Runtime.InteropServices;
+using System.Windows.Forms;
+
+namespace AuraToggle;
+
+/// <summary>
+/// Shared chrome for every borderless popup: no border, no taskbar entry, manual position,
+/// <see cref="Theme.Surface"/> background, double buffering, a native drop shadow
+/// (<c>CS_DROPSHADOW</c>) instead of a drawn one, and DWM-rounded corners once the handle
+/// exists. Each popup still owns its own <c>AutoScaleMode</c>, <c>OnDeactivate</c> and
+/// <c>OnKeyDown</c>, and those differ for a reason: a caller-sized popup would double-scale
+/// under Dpi mode, and a couple of popups hold content that must survive an outside click.
+/// </summary>
+internal abstract class PopupForm : Form
+{
+    /// <summary>
+    /// The dpi every constructor here lays out against: the process's own, since a window without
+    /// a handle has no display yet.
+    /// </summary>
+    private readonly int _builtAtDpi;
+
+    protected PopupForm()
+    {
+        _builtAtDpi = DeviceDpi;
+        FormBorderStyle = FormBorderStyle.None;
+        ShowInTaskbar = false;
+        StartPosition = FormStartPosition.Manual;
+        BackColor = Theme.Surface;
+        DoubleBuffered = true;
+        KeyPreview = true;
+    }
+
+    protected override CreateParams CreateParams
+    {
+        get
+        {
+            CreateParams parameters = base.CreateParams;
+            parameters.ClassStyle |= 0x00020000; // CS_DROPSHADOW
+            return parameters;
+        }
+    }
+
+    protected override void WndProc(ref Message m)
+    {
+        // WM_ACTIVATE losing the activation: when it went to another program, the main window
+        // has to drop the active caption it kept while this was open: see CaptionKeeper.
+        if (m.Msg == 0x0006 && (m.WParam.ToInt64() & 0xFFFF) == 0)
+        {
+            CaptionKeeper.Recheck();
+        }
+
+        base.WndProc(ref m);
+
+#if REVIEW
+        // With AURA_TRACE naming a file: every show, move, resize and scale change of a popup,
+        // the only way to see a panel that opens at one size and jumps to another.
+        if (m.Msg is 0x0002 or 0x0005 or 0x0018 or 0x0047 or 0x02E0
+            && Environment.GetEnvironmentVariable("AURA_TRACE") is { Length: > 0 } trace)
+        {
+            try
+            {
+                File.AppendAllText(trace, $"{DateTime.Now:HH:mm:ss.fff} {GetType().Name} msg=0x{m.Msg:X4} "
+                    + $"bounds={Bounds} visible={Visible} dpi={DeviceDpi} from={Caller()}{Environment.NewLine}");
+            }
+            catch (Exception ex) when (AuraFiles.IsExpected(ex))
+            {
+                // Not worth disturbing the popup for.
+            }
+        }
+
+        // The innermost frames of this program's own code that led to the message.
+        static string Caller() => string.Join(" < ", new System.Diagnostics.StackTrace().GetFrames()
+            .Select(frame => frame.GetMethod())
+            .Where(method => method?.DeclaringType?.Namespace == "AuraToggle" && method.Name is not ("WndProc" or "Caller"))
+            .Take(4)
+            .Select(method => $"{method!.DeclaringType!.Name}.{method.Name}"));
+#endif
+    }
+
+    protected override void OnHandleCreated(EventArgs e)
+    {
+        base.OnHandleCreated(e);
+        Theme.RoundWindowCorners(Handle);
+        Theme.NoOpenCloseAnimation(Handle);
+
+        // Opened on a display at another scale than the one the process started on: the window is
+        // created at that display's dpi straight away, so no WM_DPICHANGED ever arrives, yet every
+        // size the constructor computed belongs to the start scale. That left the rename field half
+        // covered by its own buttons on a 150 % second monitor beside a 100 % main one. Posted, so
+        // the children have their handles and their rescaled fonts by the time it runs.
+        if (DeviceDpi != _builtAtDpi)
+        {
+            BeginInvoke(() =>
+            {
+                if (!IsDisposed)
+                {
+                    OnOpenedAtOtherScale();
+                }
+            });
+        }
+    }
+
+    /// <summary>
+    /// Hands the focus back to the window this opened from before going away. Left to Windows,
+    /// a popup closed while it had the focus (Escape, a picked row) passes it to whichever window
+    /// comes next on the desktop, and that is not always this tool's.
+    /// </summary>
+    protected override void OnFormClosing(FormClosingEventArgs e)
+    {
+        base.OnFormClosing(e);
+
+        if (e.Cancel)
+        {
+            return;
+        }
+
+        if (ActiveForm == this && Owner is { IsDisposed: false, Visible: true } owner)
+        {
+            owner.Activate();
+        }
+
+        // Off the screen at once. Left to WinForms the window stays up while it disposes the
+        // controls inside it one by one, and the rows visibly collapse: the panel shrinking
+        // for a moment before it went.
+        if (IsHandleCreated)
+        {
+            const uint HideNoActivate = 0x0080 | 0x0010 | 0x0001 | 0x0002 | 0x0004; // SWP_HIDEWINDOW|NOACTIVATE|NOSIZE|NOMOVE|NOZORDER
+            SetWindowPos(Handle, IntPtr.Zero, 0, 0, 0, 0, HideNoActivate);
+            Trace("hidden for close");
+        }
+    }
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool SetWindowPos(IntPtr window, IntPtr after, int x, int y, int width, int height, uint flags);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr SendMessage(IntPtr window, int message, IntPtr wParam, IntPtr lParam);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool RedrawWindow(IntPtr window, IntPtr area, IntPtr region, uint flags);
+
+    private bool _rearranging;
+
+    /// <summary>
+    /// Shows, hides and moves rows as one change on screen. Every row is a window of its own that
+    /// Windows moves by copying its old pixels, so without this a row switched on or off left
+    /// doubled labels and buttons on the panel until each of them had painted itself again.
+    /// </summary>
+    /// <param name="change">Changes the rows and fits the window to them.</param>
+    protected void Rearrange(Action change)
+    {
+        if (_rearranging || !IsHandleCreated || !Visible)
+        {
+            change();
+            return;
+        }
+
+        const int SetRedraw = 0x000B;
+        const uint InvalidateEraseAllNow = 0x0001 | 0x0004 | 0x0080 | 0x0100; // RDW_INVALIDATE|ERASE|ALLCHILDREN|UPDATENOW
+
+        _rearranging = true;
+        SendMessage(Handle, SetRedraw, IntPtr.Zero, IntPtr.Zero);
+        try
+        {
+            change();
+        }
+        finally
+        {
+            _rearranging = false;
+            SendMessage(Handle, SetRedraw, new IntPtr(1), IntPtr.Zero);
+            RedrawWindow(Handle, IntPtr.Zero, IntPtr.Zero, InvalidateEraseAllNow);
+        }
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        Trace("dispose");
+        base.Dispose(disposing);
+    }
+
+    [System.Diagnostics.Conditional("REVIEW")]
+    private void Trace(string what)
+    {
+#if REVIEW
+        if (Environment.GetEnvironmentVariable("AURA_TRACE") is { Length: > 0 } trace)
+        {
+            try
+            {
+                File.AppendAllText(trace, $"{DateTime.Now:HH:mm:ss.fff} {GetType().Name} {what} visible={IsHandleCreated && IsWindowVisible(Handle)}{Environment.NewLine}");
+            }
+            catch (Exception ex) when (AuraFiles.IsExpected(ex))
+            {
+                // Not worth disturbing the popup for.
+            }
+        }
+#endif
+    }
+
+#if REVIEW
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool IsWindowVisible(IntPtr window);
+#endif
+
+    /// <summary>
+    /// Closes this once the switch that took the focus away from it has finished. Closed straight
+    /// from <c>OnDeactivate</c>, the popup went away in the middle of Windows handing the focus to
+    /// the window that was clicked, and Windows then gave it to another program instead: a click
+    /// back on the main window to dismiss a list left the whole tool inactive, title bar greyed.
+    /// </summary>
+    protected void CloseAfterDeactivate()
+    {
+        if (!IsHandleCreated || IsDisposed)
+        {
+            return;
+        }
+
+        BeginInvoke(() =>
+        {
+            // Activated again in the meantime (a click straight back into it): stays open.
+            if (!IsDisposed && ActiveForm != this)
+            {
+                Close();
+            }
+        });
+    }
+
+    /// <summary>
+    /// Runs once when this opened on a display whose scale differs from the one its constructor
+    /// measured against. A popup that places its controls by hand lays itself out again here, the
+    /// same way it does for a move to another display.
+    /// </summary>
+    protected virtual void OnOpenedAtOtherScale()
+    {
+    }
+
+    /// <summary>
+    /// Puts the window where it was asked for, but never off the screen it opens on.
+    /// </summary>
+    /// <param name="flipAbove">
+    /// The height of the control this drops from, plus the gap below it. A list that would run
+    /// past the bottom edge opens upward instead: above that control, not over it. Zero for a
+    /// panel that only has to stay on screen.
+    /// </param>
+    /// <param name="horizontalMargin">
+    /// The breathing room kept clear of the left/right screen edge, defaulting to the usual
+    /// <c>Scaled(4)</c>. A panel anchored to a control that already keeps its own distance from
+    /// whatever it hangs off (the settings panel under the gear) passes 0 here: that distance is
+    /// baked into <paramref name="at"/> already, and stacking this margin on top of it would only
+    /// push the panel further from the control than intended.
+    /// </param>
+    /// <param name="screen">
+    /// The monitor to clamp against, when the caller already knows it more reliably than a lookup
+    /// from <paramref name="at"/> could: see <see cref="AuraToggle.SettingsPopup.Open"/> for why:
+    /// <paramref name="at"/> is often shifted left by this window's own width before it gets here,
+    /// and on a monitor placed to the left of the one the anchor control is actually on, that
+    /// shift alone can walk the point onto the wrong monitor and clamp against its bounds instead.
+    /// </param>
+    protected void Place(Point at, int flipAbove = 0, int? horizontalMargin = null, Rectangle? screen = null)
+    {
+        Rectangle bounds = screen ?? Screen.FromPoint(at).WorkingArea;
+        int y = flipAbove > 0 && at.Y + Height > bounds.Bottom ? at.Y - Height - flipAbove : at.Y;
+
+        Location = OnScreen(new Point(at.X, y), bounds, horizontalMargin);
+    }
+
+    /// <summary>
+    /// Pulls the window back onto its screen after it has grown. Every panel here sizes itself to
+    /// its contents, and contents arrive after it was placed (a hotkey row switched on, an effect
+    /// that brings colour chips with it), so the position it was given is no longer the one it
+    /// needs. Without this the buttons at the bottom end up under the taskbar.
+    /// </summary>
+    protected void KeepOnScreen(int? horizontalMargin = null)
+    {
+        if (IsHandleCreated && Visible)
+        {
+            Location = OnScreen(Location, Screen.FromControl(this).WorkingArea, horizontalMargin);
+        }
+    }
+
+    private Point OnScreen(Point at, Rectangle screen, int? horizontalMargin = null)
+    {
+        int marginX = horizontalMargin ?? this.Scaled(4);
+        int marginY = this.Scaled(4);
+
+        return new Point(
+            Math.Max(screen.Left + marginX, Math.Min(at.X, screen.Right - Width - marginX)),
+            Math.Max(screen.Top + marginY, Math.Min(at.Y, screen.Bottom - Height - marginY)));
+    }
+}
