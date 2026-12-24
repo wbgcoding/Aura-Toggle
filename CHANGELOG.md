@@ -14,6 +14,10 @@ All notable changes to this project are documented here. The format follows
 - The app follows the contrast themes of Windows
 - Switches, the big button, the colour ring, arrows and the gear move briefly instead of jumping, unless Windows has its animation effects turned off
 - Lists, the settings panel and the other small windows roll out of their control and back into it
+- Switching on lets the light spread across the big button from the middle, switching off draws it back
+- The colour chips and the brightness slider slide out from under the big button and back, and the window grows and shrinks with them
+- The gear turns a little under the press and on to a quarter turn while the settings are open
+- The effects on the big button run at the refresh rate of the screen up to 120 Hz and take about an eighth of the processor time
 
 ### Fixed
 
@@ -33,6 +37,7 @@ All notable changes to this project are documented here. The format follows
 - Applying a preset or a brightness no longer forgets which channels were switched off
 - Quick double clicks count as two clicks, and Alt+F4 closes the window while a drop down has the focus
 - The settings panel closes when another program is clicked, also with one of its lists open
+- The settings panel no longer opens again after a slow click on the gear that closes it, and it stays open after a double click or when another program comes to the front just as it opens
 - An effect picked right after a colour is no longer undone by that colour while it is still being sent
 - The colour chips and the brightness slider change with the picked effect at once instead of after the controller has it
 
