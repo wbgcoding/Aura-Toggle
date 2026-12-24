@@ -358,7 +358,7 @@ internal sealed class SettingsPopup : PopupForm
         select.PopupClosed += (_, _) =>
         {
             _childOpen = false;
-            Activate();
+            TakeFocusOrClose();
         };
 
         _layout.Controls.Add(select, 1, row);
@@ -770,9 +770,27 @@ internal sealed class SettingsPopup : PopupForm
         // option, same as the comment above already treats a child popup.
         if (Environment.TickCount64 - _appliedAt < ReactivateWindowMs)
         {
-            Activate();
+            TakeFocusOrClose();
             return;
         }
+
+        CloseAfterDeactivate();
+    }
+
+    /// <summary>
+    /// Takes the focus back from another window of this program. From another program Windows
+    /// does not hand it over, and with the focus already elsewhere no further deactivation would
+    /// ever come to close the panel.
+    /// </summary>
+    private void TakeFocusOrClose()
+    {
+        Activate();
+#if REVIEW
+        if (KeepOpenOnDeactivate)
+        {
+            return;
+        }
+#endif
 
         CloseAfterDeactivate();
     }

@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Imaging;
 using System.IO;
+using System.Linq;
 using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 using System.Windows.Forms;
@@ -35,6 +36,9 @@ internal static partial class Program
 
     [DllImport("user32.dll")]
     private static extern IntPtr WindowFromPoint(Point point);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetShellWindow();
 
     [DllImport("user32.dll")]
     private static extern bool SetForegroundWindow(IntPtr window);
@@ -183,6 +187,35 @@ internal static partial class Program
             await Step("list closed by a second click on its drop down", ClickDropDown, popupOpen: false);
             await Step("list opened by a third click on its drop down", ClickDropDown, popupOpen: true);
             await Step("list closed by Escape", () => SendKeys.SendWait("{ESC}"), popupOpen: false);
+
+            // The settings panel around its own drop down: it stays while the list closes back into
+            // it, and goes once another program has the focus.
+            SettingsPopup? Panel() => Application.OpenForms.OfType<SettingsPopup>().FirstOrDefault(popup => popup.Visible);
+            void Expect(string name, bool open)
+            {
+                bool ok = Panel() != null == open;
+                failures += ok ? 0 : 1;
+                lines.Add($"{(ok ? "PASS" : "FAIL")} {name}: settings {(Panel() != null ? "open" : "closed")}");
+            }
+
+            GlyphButton gear = Parts(form).OfType<GlyphButton>().First();
+            await Step("settings opened", () => CallPart(gear, "OnClick", EventArgs.Empty), popupOpen: true);
+            await Step("always on top flipped", () => Panel()?.FlipForReview("ontop"), popupOpen: true);
+            await Step("always on top flipped back", () => Panel()?.FlipForReview("ontop"), popupOpen: true);
+            void OpenStartList() => Parts(Panel()!).OfType<Select>().First().ClickForReview();
+            await Step("start lighting list opened", OpenStartList);
+            await Step("start lighting list closed by Escape", () => SendKeys.SendWait("{ESC}"));
+            Expect("after its list closed by Escape", open: true);
+            if (Panel() != null)
+            {
+                OpenStartList();
+                await Task.Delay(600);
+                SetForegroundWindow(GetShellWindow());
+                await Task.Delay(600);
+                Expect("after a change to another program with its list open", open: false);
+            }
+
+            await Step("back to the window by a click", ClickWindow, popupOpen: false);
 
             Point ChipCentre()
             {
