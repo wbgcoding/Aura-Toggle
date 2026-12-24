@@ -171,13 +171,37 @@ internal sealed class GlyphButton : FlatControl
         _turn = new Glide(this, "turn", Invalidate);
     }
 
+    /// <summary>How far the gear is turned, in degrees.</summary>
     private readonly Glide _turn;
 
-    /// <summary>A quarter turn while the panel behind the gear is open; at rest it looks the same.</summary>
+    private bool _turned;
+
+    /// <summary>Two teeth on while the panel behind the gear is open, where it looks the same as at
+    /// rest.</summary>
     [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     public bool Turned
     {
-        set => _turn.To(value ? 1 : 0, Motion.Move);
+        set
+        {
+            _turned = value;
+            _turn.To(value ? 90 : 0, Motion.Gear);
+        }
+    }
+
+    /// <summary>It gives a little under the finger and turns the rest of the way on release.</summary>
+    protected override void OnMouseDown(MouseEventArgs e)
+    {
+        base.OnMouseDown(e);
+        if (Pressed && !_turned)
+        {
+            _turn.To(16, Motion.Highlight);
+        }
+    }
+
+    protected override void OnMouseUp(MouseEventArgs e)
+    {
+        base.OnMouseUp(e);
+        _turn.To(_turned ? 90 : 0, Motion.Gear);
     }
 
     protected override void Dispose(bool disposing)
@@ -206,10 +230,10 @@ internal sealed class GlyphButton : FlatControl
 
         var centre = new PointF(Width / 2f, Height / 2f);
         using GraphicsPath gear = EffectPainter.GearPath(centre, Math.Min(Width, Height) * 0.32f);
-        if (_turn.Moving)
+        if (_turn.Value % 90 != 0)
         {
             using var turned = new Matrix();
-            turned.RotateAt(90 * _turn.Value, centre);
+            turned.RotateAt(_turn.Value, centre);
             gear.Transform(turned);
         }
 

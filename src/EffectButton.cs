@@ -17,7 +17,11 @@ namespace AuraToggle;
 internal sealed class EffectButton : FlatControl
 {
     private readonly FrameClock _frames;
-    private readonly Stopwatch _clock = Stopwatch.StartNew();
+
+    /// <summary>How far the effect has run. Counted from frame to frame, so it stands still while
+    /// nothing is animated and carries on from the picture last painted.</summary>
+    private double _seconds;
+    private double _lastFrame;
     private readonly EffectSurface _surface = new();
 
     /// <summary>How far the label's shadow spreads and how far it sits below the letters, at
@@ -61,8 +65,6 @@ internal sealed class EffectButton : FlatControl
 
     // Shared rather than allocated per call: painting only ever happens on the UI thread, each
     // call sets the colour and uses the brush immediately, and this paints at up to 60 fps.
-    private readonly SolidBrush _washBrush = new(Color.Black);
-    private readonly SolidBrush _dimBrush = new(Color.Black);
     private readonly SolidBrush _fillBrush = new(Color.Black);
     private GraphicsPath? _path;
     private Size _pathSize;
@@ -75,62 +77,46 @@ internal sealed class EffectButton : FlatControl
 
         // Otherwise the second of two quick clicks arrives as a double click and is lost.
         SetStyle(ControlStyles.StandardDoubleClick, false);
-        _frames = new FrameClock(this, Invalidate);
-        _fade = new Glide(this, "picture", OnFaded, 1);
-        _roll = new Glide(this, "word", Invalidate);
+        _frames = new FrameClock(this, OnFrame);
+        _fade = new Glide(this, "picture", Invalidate, 1);
+        _light = new Glide(this, "light", Invalidate);
     }
 
-    /// <summary>The picture before the last change and how far the new one has come through it.</summary>
+    /// <summary>How far one effect has come through the one before it, and the row of pixels that was
+    /// on show when it started: taken in the middle of an earlier change, that is the mixture of
+    /// then, so nothing jumps.</summary>
     private readonly Glide _fade;
-    private Bitmap? _before;
+    private int[] _rowBefore = Array.Empty<int>();
+    private int[] _row = Array.Empty<int>();
 
-    /// <summary>The two state words as on a reel: 0 shows "Off", 1 shows "On".</summary>
-    private readonly Glide _roll;
+    /// <summary>How far the light has spread from the middle: 0 off, 1 on. Turned round halfway it
+    /// goes back from there.</summary>
+    private readonly Glide _light;
+
+    /// <summary>The state word that is on its way out.</summary>
     private Bitmap? _wordBefore;
 
     /// <summary>Nothing fades in before there is a first picture to fade from.</summary>
     private bool _painted;
 
-    private void OnFaded()
+    /// <summary>The effect the light shows, kept while it goes out.</summary>
+    private byte _litMode;
+    private Color _litColour = Color.White;
+
+    private void OnFrame()
     {
-        if (!_fade.Moving)
+        double now = _frames.At;
+        if (_lastFrame > 0)
         {
-            _before?.Dispose();
-            _before = null;
+            _seconds += Math.Clamp((now - _lastFrame) / 1000, 0, 0.1);
         }
 
+        _lastFrame = now;
+
+        // Painted here rather than whenever the queue runs empty: a busy moment would push the
+        // picture past the screen refresh it was made for.
         Invalidate();
-    }
-
-    /// <summary>
-    /// Keeps the picture on show, taken before the state changes, for the new one to come through.
-    /// Taken in the middle of an earlier change it holds that mixture, so nothing jumps.
-    /// </summary>
-    private void FadeFromHere(bool on)
-    {
-        if (!_painted || !Visible || !Enabled || Width <= 0 || Height <= 0 || !Motion.Allowed)
-        {
-            _roll.Set(on ? 1 : 0);
-            return;
-        }
-
-        var picture = new Bitmap(Width, Height, PixelFormat.Format32bppPArgb);
-        using (Graphics g = Graphics.FromImage(picture))
-        {
-            PaintBody(g);
-        }
-
-        _fade.Set(0);
-        _before = picture;
-        _fade.To(1, Motion.Picture);
-
-        if (_on != on)
-        {
-            _wordBefore?.Dispose();
-            _wordBefore = _wordImage;
-            _wordImage = null;
-            _roll.To(on ? 1 : 0, Motion.Picture);
-        }
+        Update();
     }
 
     /// <summary>The button is a switch: a screen reader should hear "checked" while the lighting is on.</summary>
@@ -167,9 +153,30 @@ internal sealed class EffectButton : FlatControl
     public void Show(bool on, byte mode, Color colour)
     {
         bool changed = _on != on;
-        if (changed || (on && _mode != mode))
+        bool moves = _painted && Visible && Enabled && Width > 0 && Height > 0 && Motion.Allowed;
+        if (on && _on && _mode != mode && moves)
         {
-            FadeFromHere(on);
+            _rowBefore = LitRow().ToArray();
+            _fade.Set(0);
+            _fade.To(1, Motion.Picture);
+        }
+
+        if (changed && moves)
+        {
+            _wordBefore?.Dispose();
+            _wordBefore = _wordImage;
+            _wordImage = null;
+            _light.To(on ? 1 : 0, Motion.Light);
+        }
+        else if (changed)
+        {
+            _light.Set(on ? 1 : 0);
+        }
+
+        if (on)
+        {
+            _litMode = mode;
+            _litColour = colour;
         }
 
         _on = on;
@@ -239,17 +246,12 @@ internal sealed class EffectButton : FlatControl
     {
         bool running = _on && _animate && Visible && Enabled && !_busy && !_paused && !_covered &&
             _mode != AuraState.ModeStatic;
+        if (running && !_frames.Enabled)
+        {
+            _lastFrame = 0;
+        }
+
         _frames.Enabled = running;
-
-        if (running)
-        {
-            _clock.Start();
-        }
-        else
-        {
-            _clock.Stop();
-        }
-
         Invalidate();
     }
 
@@ -275,11 +277,8 @@ internal sealed class EffectButton : FlatControl
             _shadowImage?.Dispose();
             _wordImage?.Dispose();
             _fade.Dispose();
-            _roll.Dispose();
-            _before?.Dispose();
+            _light.Dispose();
             _wordBefore?.Dispose();
-            _washBrush.Dispose();
-            _dimBrush.Dispose();
             _fillBrush.Dispose();
             _path?.Dispose();
         }
@@ -334,28 +333,8 @@ internal sealed class EffectButton : FlatControl
         var bounds = new Rectangle(0, 0, Width, Height);
         GraphicsPath path = Outline(bounds);
 
-        if (_on && Enabled)
-        {
-            // Effect, label wash and busy dim are all drawn into one buffer and masked through
-            // the rounded path once. Filling the path per pass smudged the edge every time.
-            double seconds = _clock.Elapsed.TotalSeconds;
-            _surface.Paint(g, path, bounds, surface =>
-            {
-                var area = new RectangleF(0, 0, bounds.Width, bounds.Height);
-                EffectPainter.Render(surface, area, _mode, _colour, seconds, _animate);
-
-                // A dark wash keeps the label readable over bright and pale effects alike.
-                _washBrush.Color = Color.FromArgb(Pressed ? 104 : (int)(74 - (22 * HoverAmount)), 0, 0, 0);
-                surface.FillRectangle(_washBrush, area);
-
-                if (_busy)
-                {
-                    _dimBrush.Color = Color.FromArgb(110, BackColor);
-                    surface.FillRectangle(_dimBrush, area);
-                }
-            });
-        }
-        else
+        float light = Enabled ? _light.Value : 0;
+        if (light < 1)
         {
             Color fill = !Enabled
                 ? Theme.NeutralSoft
@@ -369,10 +348,60 @@ internal sealed class EffectButton : FlatControl
             g.FillPath(_fillBrush, path);
         }
 
-        if (_before != null && _fade.Moving)
+        if (light > 0)
         {
-            DrawFaded(g, _before, 0, 0, 1 - _fade.Value);
+            _surface.Paint(g, path, bounds, WashedRow(), light);
         }
+    }
+
+    /// <summary>One row of the effect as it is right now, on its way from the one before it.</summary>
+    private Span<int> LitRow()
+    {
+        if (_row.Length != Width)
+        {
+            _row = new int[Width];
+        }
+
+        EffectPainter.FillRow(_row, _litMode, _litColour, _seconds, _animate);
+        if (_fade.Moving && _rowBefore.Length == _row.Length)
+        {
+            int part = (int)(_fade.Value * 256);
+            for (int x = 0; x < _row.Length; x++)
+            {
+                _row[x] = Mixed(_rowBefore[x], _row[x], part);
+            }
+        }
+
+        return _row;
+    }
+
+    /// <summary>The row under a dark wash, which keeps the label readable over bright and pale
+    /// effects alike, and dimmed towards the window while the button is busy.</summary>
+    private Span<int> WashedRow()
+    {
+        Span<int> row = LitRow();
+        int wash = Pressed ? 104 : (int)(74 - (22 * HoverAmount));
+        int black = Color.Black.ToArgb();
+        int back = BackColor.ToArgb();
+        for (int x = 0; x < row.Length; x++)
+        {
+            row[x] = Mixed(row[x], black, wash);
+            if (_busy)
+            {
+                row[x] = Mixed(row[x], back, 110);
+            }
+        }
+
+        return row;
+    }
+
+    /// <summary>Two opaque pixels mixed, <paramref name="part"/> of 256 being the second.</summary>
+    private static int Mixed(int first, int second, int part)
+    {
+        int keep = 256 - part;
+        int redBlue = ((((first & 0xFF00FF) * keep) + ((second & 0xFF00FF) * part)) >> 8) & 0xFF00FF;
+        int green = ((((first & 0xFF00) * keep) + ((second & 0xFF00) * part)) >> 8) & 0xFF00;
+        return unchecked((int)0xFF000000) | redBlue | green;
     }
 
     private static void DrawFaded(Graphics g, Bitmap picture, int x, int y, float opacity)
@@ -427,15 +456,13 @@ internal sealed class EffectButton : FlatControl
             RenderShadow(colour);
         }
 
-        if (_roll.Moving)
+        if (_light.Moving)
         {
-            // "On" comes up from below while "Off" leaves upwards, and the other way round, so a
-            // click in the middle of it runs the same way back.
-            float reel = _roll.Value;
-            float travel = _labelHeight * 0.7f;
+            // One after the other in the same place: the old word is gone before the new one comes.
+            float light = _light.Value;
             (Bitmap? off, Bitmap? on) = _on ? (_wordBefore, _wordImage) : (_wordImage, _wordBefore);
-            DrawWord(g, off, -travel * reel, 1 - reel);
-            DrawWord(g, on, travel * (1 - reel), reel);
+            DrawWord(g, off, 1 - (light / 0.4f));
+            DrawWord(g, on, (light - 0.4f) / 0.6f);
             return;
         }
 
@@ -453,11 +480,11 @@ internal sealed class EffectButton : FlatControl
         }
     }
 
-    private void DrawWord(Graphics g, Bitmap? word, float offset, float opacity)
+    private void DrawWord(Graphics g, Bitmap? word, float opacity)
     {
-        if (word != null)
+        if (word != null && opacity > 0)
         {
-            DrawFaded(g, word, (Width - word.Width) / 2, ((Height - word.Height) / 2) + (int)Math.Round(offset), opacity);
+            DrawFaded(g, word, (Width - word.Width) / 2, (Height - word.Height) / 2, opacity);
         }
     }
 

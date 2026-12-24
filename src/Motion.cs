@@ -16,8 +16,17 @@ internal static class Motion
     /// <summary>A small part changing place: a switch knob, a ring, a chevron.</summary>
     public const int Move = 180;
 
-    /// <summary>The big button changing to another picture.</summary>
+    /// <summary>The big button changing to another effect.</summary>
     public const int Picture = 240;
+
+    /// <summary>Its light spreading out from the middle or drawing back to it.</summary>
+    public const int Light = 420;
+
+    /// <summary>The settings gear turning.</summary>
+    public const int Gear = 420;
+
+    /// <summary>The colour chips and the brightness row sliding in and out under the button.</summary>
+    public const int Rows = 240;
 
     /// <summary>A list or panel rolling out of its control.</summary>
     public const int UnrollOpen = 240;
@@ -127,6 +136,14 @@ internal sealed class Glide : IDisposable
         _frames ??= new FrameClock(_owner, Step);
         _frames.Enabled = true;
         Report();
+    }
+
+    /// <summary>Runs from 0 to 1 again, for a movement whose ends its owner keeps.</summary>
+    public void Restart(int milliseconds)
+    {
+        Stop();
+        _from = _target = 0;
+        To(1, milliseconds);
     }
 
     /// <summary>Takes a value at once, ending any movement.</summary>

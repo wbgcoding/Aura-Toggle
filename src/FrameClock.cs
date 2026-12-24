@@ -7,7 +7,7 @@ using System.Windows.Forms;
 namespace AuraToggle;
 
 /// <summary>
-/// Ticks an animation about 60 times a second, in step with the display. A WinForms timer only
+/// Ticks an animation 60 to 120 times a second, in step with the display. A WinForms timer only
 /// fires on the system's 15.6 ms clock, so its 33 ms asked for 30 fps and delivered 21: the
 /// stutter in the moving effects. A background thread waits on a high-resolution waitable timer
 /// and posts the tick to the UI thread; a tick still waiting there is never posted twice, so a
@@ -17,14 +17,18 @@ namespace AuraToggle;
 /// Each tick is placed just after a vertical blank, read from the compositor's timing
 /// (<c>DwmGetCompositionTimingInfo</c>). A free-running 60 Hz clock beside a 60 Hz screen
 /// drifts against it: every few seconds two ticks fell into one screen frame and the next frame
-/// got none, a repeated picture that showed as a hitch in the smoothly scrolling rainbow. On a
-/// faster screen it ticks on every second or third blank, whichever lands nearest 60 fps.
+/// got none, a repeated picture that showed as a hitch in the smoothly scrolling rainbow. It ticks
+/// on every blank up to about 120 a second, on a faster screen on every second or third.
 /// Waiting on <c>DwmFlush</c> instead was tried and fell to 4 fps on a display that composes
 /// rarely; without usable timing the clock runs free at 60 fps.
 /// </remarks>
 internal sealed class FrameClock : IDisposable
 {
     private const double FrameMs = 1000.0 / 60;
+
+    /// <summary>The shortest time between two ticks. The tolerance keeps a 120 Hz screen that
+    /// measures a hair faster at every blank.</summary>
+    private const double ShortestMs = 1000.0 / 126;
 
     /// <summary>How long after a blank the tick lands: late enough to be past it for certain,
     /// early enough to leave the rest of the frame for the paint.</summary>
@@ -48,6 +52,12 @@ internal sealed class FrameClock : IDisposable
 
     private bool _running;
     private int _posted;
+    private double _at;
+
+    /// <summary>The moment the running tick stands for, in milliseconds of a steady clock. Whatever
+    /// moves takes its place from this rather than from the time it gets to paint: a tick that is
+    /// handled late would otherwise move it too far and the next one not far enough.</summary>
+    public double At => Volatile.Read(ref _at);
 
     public FrameClock(Control owner, Action tick)
     {
@@ -129,7 +139,7 @@ internal sealed class FrameClock : IDisposable
             Synced = timing != null;
             if (timing is (double blank, double period))
             {
-                double step = Math.Max(1, Math.Round(FrameMs / period)) * period;
+                double step = Math.Max(1, Math.Ceiling(ShortestMs / period)) * period;
 
                 // The first blank at least a step after the last tick (half a frame of slack, so
                 // a tick that ran a little late does not skip a whole frame) and not in the past.
@@ -154,6 +164,7 @@ internal sealed class FrameClock : IDisposable
             }
 
             last = next;
+            Volatile.Write(ref _at, next);
 
             // A tick still waiting is not posted again, unless it has waited so long that its
             // message must have gone with a window handle that was destroyed, which would

@@ -21,82 +21,67 @@ internal static class EffectPainter
         Color.FromArgb(190, 60, 255), Color.FromArgb(255, 0, 160), Color.FromArgb(255, 0, 0),
     };
 
-    // Built once: allocating a fresh ColorBlend on every animation frame was the main cost
-    // behind the animation feeling laggy.
-    private static readonly ColorBlend SpectrumBlend = Blend(SpectrumStops);
-
-    // The brush wrapping that blend is cached too, one per paint size, so the big button and the
-    // small effect icons, which paint at different sizes in the same frame, do not evict each
-    // other's brush.
-    private static readonly Dictionary<SizeF, LinearGradientBrush> SpectrumBrushes = new();
-
-    /// <summary>More sizes than a window ever paints at once (button, icons, a monitor change);
-    /// past it the cache starts over rather than growing without bound.</summary>
-    private const int MaxCachedBrushes = 8;
+    /// <summary>The spectrum once round, finer than any button is wide: a pixel looks its colour up
+    /// instead of having it blended again on every frame.</summary>
+    private static readonly int[] SpectrumTable = SpectrumColours(2048);
 
     private static bool UsesColour(byte mode) => AuraPresets.ByMode(mode)?.UsesColour ?? false;
 
     /// <summary>
-    /// Draws the effect as it looks at <paramref name="seconds"/>, filling
-    /// <paramref name="bounds"/> edge to edge. With <paramref name="animate"/> false, every
-    /// mode collapses to a single flat fill instead: cheaper to paint, and unambiguously
-    /// reads as paused rather than as a frozen mid-motion gradient.
+    /// Works out the effect as it looks at <paramref name="seconds"/>, one colour for each pixel
+    /// across. No effect changes from top to bottom, so one row is the whole picture, and a frame
+    /// costs a few hundred sums instead of gradients filled over the whole button. With
+    /// <paramref name="animate"/> false every mode collapses to a single flat colour: it reads as
+    /// paused rather than as a frozen mid-motion gradient.
     /// </summary>
-    /// <remarks>
-    /// Deliberately unclipped. Rounding is applied once, by <see cref="EffectSurface"/>, which
-    /// masks the finished frame through an anti-aliased path. Clipping here instead would mean a
-    /// <see cref="Graphics.SetClip(GraphicsPath)"/> region, and a region has hard, unsmoothed
-    /// edges: that is the stair-stepped rim on the button and on the effect icons.
-    /// </remarks>
-    public static void Render(Graphics g, RectangleF bounds, byte mode, Color colour,
-        double seconds, bool animate = true)
+    public static void FillRow(Span<int> row, byte mode, Color colour, double seconds, bool animate = true)
     {
         if (!animate)
         {
-            Fill(g, bounds, mode == 0 ? Theme.Neutral : UsesColour(mode) ? colour : Theme.Accent);
+            row.Fill((mode == 0 ? Theme.Neutral : UsesColour(mode) ? colour : Theme.Accent).ToArgb());
             return;
         }
 
         switch (mode)
         {
             case 1: // static
-                Fill(g, bounds, colour);
+                row.Fill(colour.ToArgb());
                 break;
 
             case 2: // breathing
-                Fill(g, bounds, Theme.Scale(colour, Breath(seconds, 3.2)));
+                row.Fill(Theme.Scale(colour, Breath(seconds, 3.2)).ToArgb());
                 break;
 
             case 3: // flashing
-                Fill(g, bounds, Theme.Scale(colour, (seconds % 1.1) < 0.55 ? 1.0 : 0.14));
+                row.Fill(Theme.Scale(colour, (seconds % 1.1) < 0.55 ? 1.0 : 0.14).ToArgb());
                 break;
 
             case 4: // spectrum cycle
-                Fill(g, bounds, Theme.Hue(seconds * 70));
+                row.Fill(Theme.Hue(seconds * 70).ToArgb());
                 break;
 
             case 5: // rainbow
-                Spectrum(g, bounds, seconds / 3.0, cycles: 1f);
+                Spectrum(row, seconds / 3.0, cycles: 1);
                 break;
 
             case 6: // rainbow breathing
-                Fill(g, bounds, Theme.Scale(Theme.Hue(seconds * 70), Breath(seconds, 3.2)));
+                row.Fill(Theme.Scale(Theme.Hue(seconds * 70), Breath(seconds, 3.2)).ToArgb());
                 break;
 
             case 7: // chase fade
-                Chase(g, bounds, colour, seconds, tail: 0.42f);
+                Chase(row, colour, seconds, tail: 0.42f);
                 break;
 
             case 9: // chase
-                Chase(g, bounds, colour, seconds, tail: 0.16f);
+                Chase(row, colour, seconds, tail: 0.16f);
                 break;
 
             case 11: // wave: the same spectrum, drifting slowly across the whole strip
-                Spectrum(g, bounds, seconds / 7.0, cycles: 1f);
+                Spectrum(row, seconds / 7.0, cycles: 1);
                 break;
 
             default: // off and anything the controller may know that this tool does not
-                Fill(g, bounds, Theme.Neutral);
+                row.Fill(Theme.Neutral.ToArgb());
                 break;
         }
     }
@@ -104,129 +89,49 @@ internal static class EffectPainter
     private static double Breath(double seconds, double period) =>
         0.22 + (0.78 * ((Math.Sin(seconds / period * 2 * Math.PI) * 0.5) + 0.5));
 
-    // Shared rather than allocated per call: painting only ever happens on the UI thread, each
-    // call sets the colour and uses the brush immediately, and animated effects call this every
-    // frame at up to 60 fps per visible control.
-    private static readonly SolidBrush FillBrush = new(Color.Black);
-
-    private static void Fill(Graphics g, RectangleF bounds, Color colour)
+    private static int[] SpectrumColours(int count)
     {
-        FillBrush.Color = colour;
-        g.FillRectangle(FillBrush, bounds);
+        var table = new int[count];
+        for (int i = 0; i < count; i++)
+        {
+            double at = (double)i / count * (SpectrumStops.Length - 1);
+            int stop = (int)at;
+            table[i] = Theme.Blend(SpectrumStops[stop], SpectrumStops[stop + 1], at - stop).ToArgb();
+        }
+
+        return table;
+    }
+
+    /// <summary>A seamless spectrum that scrolls, placed to a fraction of a pixel.</summary>
+    private static void Spectrum(Span<int> row, double phase, int cycles)
+    {
+        double step = (double)cycles / row.Length * SpectrumTable.Length;
+        double at = ((-phase % 1.0) + 1.0) % 1.0 * SpectrumTable.Length + (step / 2);
+        for (int x = 0; x < row.Length; x++)
+        {
+            row[x] = SpectrumTable[(int)(at + (x * step)) % SpectrumTable.Length];
+        }
     }
 
     /// <summary>
-    /// A seamless spectrum that scrolls. The gradient is tiled and shifted rather than drawn
-    /// in steps, so there is no banding and no seam where it wraps.
+    /// A lit segment travelling along the strip, with a tail that fades out behind it into the dim
+    /// base colour. Its front edge may lie within a pixel, which then takes its share of the light:
+    /// on whole pixels only, a slow segment moves in visible jerks.
     /// </summary>
-    private static void Spectrum(Graphics g, RectangleF bounds, double phase, float cycles)
-    {
-        float period = Math.Max(bounds.Width / cycles, 4f);
-        var size = new SizeF(period, bounds.Height);
-
-        if (!SpectrumBrushes.TryGetValue(size, out LinearGradientBrush? brush))
-        {
-            ClearIfFull(SpectrumBrushes, old => old.Dispose());
-            brush = new LinearGradientBrush(new RectangleF(PointF.Empty, size),
-                SpectrumStops[0], SpectrumStops[^1], LinearGradientMode.Horizontal)
-            {
-                WrapMode = WrapMode.Tile,
-                InterpolationColors = SpectrumBlend,
-            };
-            SpectrumBrushes[size] = brush;
-        }
-
-        // The brush's own rectangle only ever holds the size above; position (the animation
-        // shift and the caller's bounds.X/Y) lives entirely in the transform, reset and
-        // reapplied every call rather than left to accumulate on the reused brush.
-        double shift = ((phase % 1.0) + 1.0) % 1.0;
-        brush.ResetTransform();
-        brush.TranslateTransform(bounds.X + (float)(shift * period) - period, bounds.Y);
-
-        g.FillRectangle(brush, bounds);
-    }
-
-    private static ColorBlend Blend(Color[] colours)
-    {
-        var positions = new float[colours.Length];
-        for (int i = 0; i < colours.Length; i++)
-        {
-            positions[i] = (float)i / (colours.Length - 1);
-        }
-
-        return new ColorBlend { Colors = colours, Positions = positions };
-    }
-
-    // Shared like the spectrum brushes above, one per size: the comet's gradient only needs its
-    // size and the two colours it fades between, both cheap to compare, so a changed channel
-    // colour still replaces that size's brush: only an identical repaint reuses it.
-    private sealed record ChaseBrush(LinearGradientBrush Brush, Color Dim, Color Colour);
-
-    private static readonly Dictionary<SizeF, ChaseBrush> ChaseBrushes = new();
-
-    /// <summary>Starts a brush cache over once it holds <see cref="MaxCachedBrushes"/> sizes.</summary>
-    private static void ClearIfFull<T>(Dictionary<SizeF, T> cache, Action<T> dispose)
-    {
-        if (cache.Count < MaxCachedBrushes)
-        {
-            return;
-        }
-
-        foreach (T old in cache.Values)
-        {
-            dispose(old);
-        }
-
-        cache.Clear();
-    }
-
-    /// <summary>
-    /// A lit segment travelling along the strip, with a tail that fades out behind it. The
-    /// tail is drawn as a gradient into the dim base colour, so nothing smears past it.
-    /// </summary>
-    private static void Chase(Graphics g, RectangleF bounds, Color colour, double seconds, float tail)
+    private static void Chase(Span<int> row, Color colour, double seconds, float tail)
     {
         Color dim = Theme.Scale(colour, 0.10);
-        Fill(g, bounds, dim);
+        row.Fill(dim.ToArgb());
 
-        float tailWidth = Math.Max(bounds.Width * tail, 10f);
-        float head = (float)(((seconds / 3.8) % 1.0) * (bounds.Width + tailWidth)) - tailWidth;
-        var size = new SizeF(tailWidth + 2, bounds.Height);
-
-        if (!ChaseBrushes.TryGetValue(size, out ChaseBrush? cached) || cached.Dim != dim || cached.Colour != colour)
+        double length = Math.Max(row.Length * tail, 10);
+        double front = (seconds / 3.8 % 1.0) * (row.Length + length);
+        int first = Math.Max(0, (int)Math.Floor(front - length));
+        int last = Math.Min(row.Length - 1, (int)Math.Floor(front));
+        for (int x = first; x <= last; x++)
         {
-            if (cached == null)
-            {
-                ClearIfFull(ChaseBrushes, old => old.Brush.Dispose());
-            }
-            else
-            {
-                cached.Brush.Dispose();
-            }
-
-            cached = new ChaseBrush(
-                new LinearGradientBrush(new RectangleF(PointF.Empty, size), dim, colour, LinearGradientMode.Horizontal),
-                dim, colour);
-            ChaseBrushes[size] = cached;
+            double light = Math.Clamp(1 - ((front - x - 0.5) / length), 0, 1) * Math.Clamp(front - x, 0, 1);
+            row[x] = Theme.Blend(dim, colour, light).ToArgb();
         }
-
-        // Drawn twice so the comet re-enters on the left exactly as it leaves on the right; both
-        // bands share the one brush above, repositioned through the transform like the spectrum.
-        DrawComet(g, cached.Brush, bounds, head, tailWidth);
-        DrawComet(g, cached.Brush, bounds, head - bounds.Width - tailWidth, tailWidth);
-    }
-
-    private static void DrawComet(Graphics g, LinearGradientBrush brush, RectangleF bounds, float offset, float tailWidth)
-    {
-        var band = new RectangleF(bounds.X + offset, bounds.Y, tailWidth, bounds.Height);
-        if (band.Right < bounds.X || band.X > bounds.Right)
-        {
-            return;
-        }
-
-        brush.ResetTransform();
-        brush.TranslateTransform(band.X - 1, band.Y);
-        g.FillRectangle(brush, band);
     }
 
     /// <summary>
@@ -246,20 +151,36 @@ internal static class EffectPainter
 
         Using(surface, shared => shared.Paint(g, bounds, bounds.Height / 2f, buffer =>
         {
-            var area = new RectangleF(0, 0, bounds.Width, bounds.Height);
+            var row = new int[bounds.Width];
 
             // Spectrum cycle and rainbow breathing both show the same shared hue cycle on the
             // real board, so they get the same icon here too: the live preview button still
-            // tells them apart via Render(), which stays hardware-accurate and untouched.
+            // tells them apart, which stays hardware-accurate and untouched.
             if (mode is 4 or 6)
             {
-                Spectrum(buffer, area, seconds / 7.0, cycles: 2f);
+                Spectrum(row, seconds / 7.0, cycles: 2);
             }
             else
             {
-                Render(buffer, area, mode, colour, seconds);
+                FillRow(row, mode, colour, seconds);
             }
+
+            DrawRow(buffer, row, bounds.Height);
         }, Outline(mode == 0 ? Theme.Neutral : UsesColour(mode) ? colour : Theme.Accent)));
+    }
+
+    private static void DrawRow(Graphics g, int[] row, int height)
+    {
+        using var brush = new SolidBrush(Color.Black);
+        for (int from = 0, to; from < row.Length; from = to)
+        {
+            for (to = from + 1; to < row.Length && row[to] == row[from]; to++)
+            {
+            }
+
+            brush.Color = Color.FromArgb(row[from]);
+            g.FillRectangle(brush, from, 0, to - from, height);
+        }
     }
 
     /// <summary>Runs <paramref name="body"/> with the surface given, or with a throwaway one.</summary>
@@ -433,12 +354,105 @@ internal sealed class EffectSurface : IDisposable
 
         ApplyMask(shape, bounds);
 
-        // The buffer is already at the target scale, so drawing it 1:1 keeps it pin sharp.
+        Draw(g, bounds);
+    }
+
+    /// <summary>The buffer is already at the target scale, so drawing it 1:1 keeps it pin sharp.</summary>
+    private void Draw(Graphics g, Rectangle bounds)
+    {
         var area = new Rectangle(0, 0, bounds.Width, bounds.Height);
         InterpolationMode interpolation = g.InterpolationMode;
         g.InterpolationMode = InterpolationMode.NearestNeighbor;
-        g.DrawImage(_buffer, bounds, area, GraphicsUnit.Pixel);
+        g.DrawImage(_buffer!, bounds, area, GraphicsUnit.Pixel);
         g.InterpolationMode = interpolation;
+    }
+
+    private int[] _pixels = Array.Empty<int>();
+
+    /// <summary>
+    /// Fills <paramref name="shape"/> with one row of opaque pixels repeated from top to bottom.
+    /// Worked out in memory and handed over in one copy.
+    /// </summary>
+    /// <param name="light">Below 1 only a soft circle around the middle shows, 0 nothing at all.</param>
+    public void Paint(Graphics g, GraphicsPath shape, Rectangle bounds, ReadOnlySpan<int> row, float light)
+    {
+        if (bounds.Width <= 0 || bounds.Height <= 0 || light <= 0)
+        {
+            return;
+        }
+
+        if (_buffer == null || _buffer.Size != bounds.Size)
+        {
+            _buffer?.Dispose();
+            _buffer = new Bitmap(bounds.Width, bounds.Height, PixelFormat.Format32bppPArgb);
+            _pixels = new int[bounds.Width * bounds.Height];
+        }
+        else if (_pixels.Length != bounds.Width * bounds.Height)
+        {
+            _pixels = new int[bounds.Width * bounds.Height];
+        }
+
+        for (int y = 0; y < bounds.Height; y++)
+        {
+            row[..bounds.Width].CopyTo(_pixels.AsSpan(y * bounds.Width));
+        }
+
+        KeepMask(shape, bounds);
+        foreach ((int x, int y, byte cover) in _mask!)
+        {
+            ref int pixel = ref _pixels[(y * bounds.Width) + x];
+            pixel = Covered(pixel, cover);
+        }
+
+        if (light < 1)
+        {
+            LightFromTheMiddle(bounds.Size, light);
+        }
+
+        BitmapData data = _buffer.LockBits(new Rectangle(Point.Empty, bounds.Size),
+            ImageLockMode.WriteOnly, PixelFormat.Format32bppPArgb);
+        try
+        {
+            Marshal.Copy(_pixels, 0, data.Scan0, _pixels.Length);
+        }
+        finally
+        {
+            _buffer.UnlockBits(data);
+        }
+
+        Draw(g, bounds);
+    }
+
+    private void LightFromTheMiddle(Size size, float light)
+    {
+        float middleX = (size.Width - 1) / 2f;
+        float middleY = (size.Height - 1) / 2f;
+        float soft = Math.Max(size.Height * 0.8f, 1);
+        float radius = light * (MathF.Sqrt((middleX * middleX) + (middleY * middleY)) + soft);
+        for (int y = 0; y < size.Height; y++)
+        {
+            float down = (y - middleY) * (y - middleY);
+            Span<int> line = _pixels.AsSpan(y * size.Width, size.Width);
+            for (int x = 0; x < line.Length; x++)
+            {
+                float left = (radius - MathF.Sqrt(down + ((x - middleX) * (x - middleX)))) / soft;
+                if (left < 1)
+                {
+                    line[x] = left <= 0 ? 0 : Covered(line[x], (byte)(left * left * (3 - (2 * left)) * 255));
+                }
+            }
+        }
+    }
+
+    /// <summary>A premultiplied pixel at part of its cover: all four channels scale alike.</summary>
+    private static int Covered(int pixel, byte cover)
+    {
+        uint value = (uint)pixel;
+        uint a = ((value >> 24) * cover) / 255;
+        uint r = (((value >> 16) & 0xFF) * cover) / 255;
+        uint g = (((value >> 8) & 0xFF) * cover) / 255;
+        uint b = ((value & 0xFF) * cover) / 255;
+        return (int)((a << 24) | (r << 16) | (g << 8) | b);
     }
 
     /// <summary>
@@ -448,6 +462,25 @@ internal sealed class EffectSurface : IDisposable
     /// filling it, so the edge is the same anti-aliased one) and each frame only scales those.
     /// </summary>
     private void ApplyMask(GraphicsPath shape, Rectangle bounds)
+    {
+        KeepMask(shape, bounds);
+        BitmapData data = _buffer!.LockBits(new Rectangle(0, 0, bounds.Width, bounds.Height),
+            ImageLockMode.ReadWrite, PixelFormat.Format32bppPArgb);
+        try
+        {
+            foreach ((int x, int y, byte cover) in _mask!)
+            {
+                IntPtr at = data.Scan0 + (y * data.Stride) + (x * 4);
+                Marshal.WriteInt32(at, Covered(Marshal.ReadInt32(at), cover));
+            }
+        }
+        finally
+        {
+            _buffer.UnlockBits(data);
+        }
+    }
+
+    private void KeepMask(GraphicsPath shape, Rectangle bounds)
     {
         // A caller that keeps its path between frames hands the same object back, and then
         // there is no outline to copy out and compare.
@@ -460,33 +493,6 @@ internal sealed class EffectSurface : IDisposable
             }
 
             _maskShape = shape;
-        }
-
-        BitmapData data = _buffer!.LockBits(new Rectangle(0, 0, bounds.Width, bounds.Height),
-            ImageLockMode.ReadWrite, PixelFormat.Format32bppPArgb);
-        try
-        {
-            foreach ((int x, int y, byte cover) in _mask!)
-            {
-                IntPtr at = data.Scan0 + (y * data.Stride) + (x * 4);
-                if (cover == 0)
-                {
-                    Marshal.WriteInt32(at, 0);
-                    continue;
-                }
-
-                // Premultiplied, so all four channels scale alike.
-                uint pixel = (uint)Marshal.ReadInt32(at);
-                uint a = ((pixel >> 24) * cover) / 255;
-                uint r = (((pixel >> 16) & 0xFF) * cover) / 255;
-                uint gr = (((pixel >> 8) & 0xFF) * cover) / 255;
-                uint b = ((pixel & 0xFF) * cover) / 255;
-                Marshal.WriteInt32(at, (int)((a << 24) | (r << 16) | (gr << 8) | b));
-            }
-        }
-        finally
-        {
-            _buffer.UnlockBits(data);
         }
     }
 
