@@ -583,6 +583,53 @@ public sealed class ProgramSwitchTests : DataFolderTest
         Assert.False(AuraState.Load().On);
     }
 
+    // The first record a dark channel gets must not claim it is lit.
+    [Fact]
+    public void ABrightnessForOneChannelOfADarkBoardIsRecordedAsOff()
+    {
+        Stored.State(Board(on: false));
+        using FakeController a = A();
+
+        SetBrightness(30, "a", 1, Open(a));
+
+        Assert.Empty(a.Reports());
+        Assert.Equal(Look(Static, 200, 100, 50, on: false, brightness: 30), Own("a", 1));
+    }
+
+    // A preset can hold a channel dark: that is recorded as off, with a look to come back to.
+    [Fact]
+    public void AChannelAPresetKeepsDarkIsRecordedAsOff()
+    {
+        Stored.State(Board(preset: "Mine"));
+        StorePreset("Mine",
+            new CustomPresetEntry("a", 0, "", Off, 0, 0, 0),
+            new CustomPresetEntry("a", 1, "", Breathing, 100, 50, 20));
+        using FakeController a = A();
+
+        AuraState result = SetBrightness(50, null, -1, Open(a));
+
+        Assert.Equal(new[] { (0, Off), (1, Breathing) }, Modes(a));
+        Assert.Equal(Look(Static, 200, 100, 50, on: false), Own("a", 0));
+        Assert.True(Record("a", 1)!.On);
+        Assert.Equal((Breathing, (byte)100), (result.Mode, result.Red));
+    }
+
+    [Fact]
+    public void APresetThatKeepsEverythingDarkLeavesTheBoardsLook()
+    {
+        Stored.State(Board(preset: "Dark"));
+        StorePreset("Dark",
+            new CustomPresetEntry("a", 0, "", Off, 0, 0, 0),
+            new CustomPresetEntry("a", 1, "", Off, 0, 0, 0));
+        using FakeController a = A();
+        AuraState before = AuraState.Load();
+
+        AuraState result = SetBrightness(50, null, -1, Open(a));
+
+        Assert.Equal((before.Mode, before.Red, before.Green, before.Blue),
+            (result.Mode, result.Red, result.Green, result.Blue));
+    }
+
     // The value is recorded only once the controller has taken it.
     [Fact]
     public void ABrightnessTheControllerNeverReceivedIsNotRecorded()
@@ -811,7 +858,19 @@ public sealed class ProgramSwitchTests : DataFolderTest
     {
         using FakeController a = A();
 
-        Assert.True(AnyChannelOn(Open(a)));
+        Assert.True(AnyChannelOn(Open(a), boardOn: true));
+    }
+
+    // On a dark board a header without a record is dark too: switching another one off must not
+    // turn the board-wide state on.
+    [Fact]
+    public void SwitchingAChannelOffOnADarkBoardLeavesTheBoardOff()
+    {
+        AuraState state = Board(on: false);
+        Stored.State(state);
+        using FakeController a = A();
+
+        Assert.False(Send(Off, state, "a", 0, Open(a)));
     }
 
     [Fact]
@@ -821,14 +880,14 @@ public sealed class ProgramSwitchTests : DataFolderTest
         List<AuraDevice> open = Open(a);
         Stored.Look("a", 0, Look(Static, 1, 1, 1, on: false));
 
-        Assert.True(AnyChannelOn(open));
+        Assert.True(AnyChannelOn(open, boardOn: true));
 
         Stored.Look("a", 1, Look(Static, 1, 1, 1, on: false));
-        Assert.False(AnyChannelOn(open));
+        Assert.False(AnyChannelOn(open, boardOn: true));
 
         Stored.Look("a", 1, Look(Static, 1, 1, 1, on: true));
-        Assert.True(AnyChannelOn(open));
-        Assert.False(AnyChannelOn(new List<AuraDevice>()));
+        Assert.True(AnyChannelOn(open, boardOn: true));
+        Assert.False(AnyChannelOn(new List<AuraDevice>(), boardOn: true));
     }
 
     // ---- custom presets, as far as they can be reached without discovery ----

@@ -1380,9 +1380,10 @@ internal static partial class Program
 
     /// <summary>
     /// Whether at least one channel of the controllers already open is on. A channel with no
-    /// record has never been switched on its own, which means it is following the board.
+    /// record has never been switched on its own, which means it is following the board, and
+    /// <paramref name="boardOn"/> says whether that is on.
     /// </summary>
-    internal static bool AnyChannelOn(List<AuraDevice> devices)
+    internal static bool AnyChannelOn(List<AuraDevice> devices, bool boardOn)
     {
         Dictionary<string, ChannelLighting> remembered = AuraChannelStates.All();
 
@@ -1390,8 +1391,7 @@ internal static partial class Program
         {
             foreach (AuraChannel channel in device.Channels)
             {
-                if (AuraChannelStates.Get(remembered, device.Key, channel.Index) is not ChannelLighting look ||
-                    look.On)
+                if (AuraChannelStates.Get(remembered, device.Key, channel.Index)?.On ?? boardOn)
                 {
                     return true;
                 }
@@ -1494,7 +1494,7 @@ internal static partial class Program
             }
 
             AuraChannelStates.SetBrightness(Channels(devices, deviceKey, channel), wholeBoard ? (byte)0 : percent,
-                BoardWide(state), Attached(devices));
+                BoardWide(state) with { On = state.On }, Attached(devices));
         }
         finally
         {
@@ -1559,7 +1559,7 @@ internal static partial class Program
 
     /// <summary>
     /// Applies a named bundle of per-device effects. The remembered state mirrors the first
-    /// entry, which is what the button and the effect list show while the preset is active.
+    /// entry that is not off, which is what the button and the effect list show while the preset is active.
     /// </summary>
     public static AuraState ApplyCustomPreset(CustomPreset preset) =>
         ApplyCustomPresetCore(preset, null, restoreOthers: false)!;
@@ -1634,8 +1634,12 @@ internal static partial class Program
                     ChannelLighting? record = AuraChannelStates.Get(remembered, device.Key, affected.Index);
                     bool lit = !brightnessOverride.HasValue || record is not { On: false };
 
-                    var look = new ChannelLighting(entry.Mode, entry.Red, entry.Green, entry.Blue,
-                        On: lit, brightnessOverride.HasValue ? (byte)0 : entry.Brightness);
+                    // An entry that keeps its channel dark is recorded as off with the look the
+                    // channel had, so switching it back on has something to return to.
+                    ChannelLighting look = entry.Mode == AuraState.ModeOff
+                        ? (record ?? BoardWide(state)) with { On = false }
+                        : new ChannelLighting(entry.Mode, entry.Red, entry.Green, entry.Blue, On: lit);
+                    look = look with { Brightness = brightnessOverride.HasValue ? (byte)0 : entry.Brightness };
 
                     // Each channel is dimmed to its own brightness: a preset carries an effect and
                     // a colour, not a brightness, so what the channel was given keeps applying.
@@ -1806,14 +1810,15 @@ internal static partial class Program
         // channel's previous value, which would make the whole-board slider do nothing.
         AuraChannelStates.Remember(applied, Attached(devices), keepBrightness: !brightnessOverride.HasValue);
 
-        CustomPresetEntry first = preset.Entries[0];
+        // A preset that keeps every channel dark leaves the board's own look for later.
+        CustomPresetEntry? first = preset.Entries.Find(e => e.Mode != AuraState.ModeOff);
         AuraState next = state with
         {
             On = true,
-            Mode = first.Mode,
-            Red = first.Red,
-            Green = first.Green,
-            Blue = first.Blue,
+            Mode = first?.Mode ?? state.Mode,
+            Red = first?.Red ?? state.Red,
+            Green = first?.Green ?? state.Green,
+            Blue = first?.Blue ?? state.Blue,
             CustomPreset = preset.Name,
         };
 
@@ -1846,7 +1851,7 @@ internal static partial class Program
                 AuraChannelStates.Remember(switched, look, Attached(devices));
             }
 
-            return AnyChannelOn(devices);
+            return AnyChannelOn(devices, state.On);
         }
         finally
         {
