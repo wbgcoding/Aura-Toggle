@@ -119,6 +119,23 @@ public class PointerInputTests : DataFolderTest
         });
     }
 
+    /// <summary>Alt+F4 closes the window, whatever control has the focus.</summary>
+    [Fact]
+    public void ADropDownLeavesAltF4ToTheWindow()
+    {
+        OnSta(() =>
+        {
+            using var list = new Select();
+            var close = new KeyEventArgs(Keys.Alt | Keys.F4);
+
+            Call(list, "OnKeyDown", close);
+
+            Assert.False(close.Handled);
+            Assert.False((bool)Call(list, "IsInputKey", Keys.Alt | Keys.F4)!);
+            Assert.True((bool)Call(list, "IsInputKey", Keys.F4)!);
+        });
+    }
+
     [Fact]
     public void AClearedMessageGivesItsRoomBack()
     {

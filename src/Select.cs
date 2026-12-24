@@ -78,7 +78,7 @@ internal sealed class Select : FlatControl
     }
 
     protected override bool IsInputKey(Keys keyData) =>
-        (keyData & Keys.KeyCode) is Keys.Up or Keys.Down or Keys.F4 || base.IsInputKey(keyData);
+        (keyData & Keys.KeyCode) is Keys.Up or Keys.Down || keyData == Keys.F4 || base.IsInputKey(keyData);
 
     /// <summary>
     /// Alt+Down and F4 open the list, as on a system combo box; Up and Down step the choice
@@ -86,7 +86,8 @@ internal sealed class Select : FlatControl
     /// </summary>
     protected override void OnKeyDown(KeyEventArgs e)
     {
-        bool open = e.KeyCode == Keys.F4 || (e.KeyCode == Keys.Down && e.Alt);
+        // F4 on its own only: with Alt it closes the window.
+        bool open = e.KeyData == Keys.F4 || (e.KeyCode == Keys.Down && e.Alt);
         if (open)
         {
             OnClick(EventArgs.Empty);
@@ -214,7 +215,7 @@ internal sealed class Select : FlatControl
 
     /// <summary>How wide the list this opens needs to be for its longest entry, see
     /// <see cref="SelectPopup.WidthFor"/>.</summary>
-    public int PreferredPopupWidth() => SelectPopup.WidthFor(_items, Font, DeviceDpi);
+    public int PreferredPopupWidth() => SelectPopup.WidthFor(_items, Font, (TopLevelControl ?? this).DeviceDpi);
 
     [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     public SelectItem? Selected { get; private set; }
