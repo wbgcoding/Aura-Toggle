@@ -39,9 +39,14 @@ internal static partial class Program
             Location = new Point(20, 20),
             BackColor = Theme.Surface,
         };
-        small.ClientSize = new Size(small.Scaled(260), small.Scaled(90));
+        small.ClientSize = new Size(small.Scaled(400), small.Scaled(120));
         var knob = new ToggleSwitch { Location = new Point(30, 30) };
         small.Controls.Add(knob);
+
+        // A strip of its own: the one in the window goes back to the real colour once the stand-in
+        // controllers refuse the change.
+        var strip = new ColourStrip { Location = new Point(small.Scaled(10), small.Scaled(70)) };
+        small.Controls.Add(strip);
 
         form.Shown += async (_, _) =>
         {
@@ -52,7 +57,6 @@ internal static partial class Program
 
             EffectButton button = form.ToggleForReview;
             GlyphButton gear = Parts(form).OfType<GlyphButton>().First();
-            ColourStrip strip = Parts(form).OfType<ColourStrip>().First();
             Select list = Parts(form).OfType<Select>().First();
             Color violet = Color.FromArgb(140, 80, 255);
 
@@ -75,7 +79,6 @@ internal static partial class Program
             };
 
             Word(true);
-            strip.Visible = true;
             CallPart(strip, "Choose", 7);
             await Task.Delay(600);
 
@@ -141,13 +144,16 @@ internal static partial class Program
                 lines.Add($"{(ok ? "PASS" : "FAIL")} {name}: {open.Count} frames in {(open.Count == 0 ? 0 : open[^1].At):0} ms, "
                     + $"back {close.Count}, turned round {turned.Count} (largest step {jump:0.00} of {whole:0.00}), movement off {still.Count}");
 
+                // The ring counts in chips, so its way is written in pixels; the rest run from 0 to 1.
+                float unit = name == "ring" ? strip.Width / 10f : 100;
+
                 object Phase(string phase, List<(double At, float Value)> run) => new
                 {
                     name = phase,
                     frames = run.Select(step => new
                     {
                         t = step.At,
-                        boxes = new Dictionary<string, float[]> { [part] = [step.Value * 100, 0, 10, 10] },
+                        boxes = new Dictionary<string, float[]> { [part] = [step.Value * unit, 0, 10, 10] },
                     }),
                 };
 
