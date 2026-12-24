@@ -111,6 +111,13 @@ internal sealed partial class ToggleForm : Form
     private readonly Label _brightnessLabel = new();
     private readonly Layout _brightnessRow;
 
+    /// <summary>The places of the chips and of the brightness row, which they slide in and out of.</summary>
+    private readonly RowSlot _colourSlot;
+    private readonly RowSlot _brightnessSlot;
+
+    /// <summary>How far both have got on their way, 0 to 1.</summary>
+    private readonly Glide _rows;
+
     /// <summary>
     /// Why there is no controller, and the way to look again. Part of the layout only while
     /// discovery has come back empty (<see cref="_noController"/>).
@@ -343,9 +350,6 @@ internal sealed partial class ToggleForm : Form
 
         _brightnessRow = new Layout
         {
-            Dock = DockStyle.Fill,
-            AutoSize = true,
-            AutoSizeMode = AutoSizeMode.GrowAndShrink,
             ColumnCount = 2,
             RowCount = 2,
         };
@@ -357,6 +361,10 @@ internal sealed partial class ToggleForm : Form
         _brightnessRow.Controls.Add(_brightnessValue, 1, 0);
         _brightnessRow.Controls.Add(_brightness, 0, 1);
         _brightnessRow.SetColumnSpan(_brightness, 2);
+
+        _colourSlot = new RowSlot(_colours, fill: false);
+        _brightnessSlot = new RowSlot(_brightnessRow, fill: true);
+        _rows = new Glide(this, "rows", FitRows, value: 1);
 
         _noticeText.AutoSize = true;
         _noticeText.ForeColor = Theme.TextMuted;
@@ -424,13 +432,13 @@ internal sealed partial class ToggleForm : Form
         _topRowHeight = new RowStyle(SizeType.Absolute, _topRow.PreferredSize.Height);
         _layout.RowStyles.Add(_topRowHeight);                        // effect list, channel, gear
         _layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100F)); // toggle
-        _layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));      // colours
-        _layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));      // brightness
+        _layout.RowStyles.Add(_colourSlot.Row);                      // colours
+        _layout.RowStyles.Add(_brightnessSlot.Row);                  // brightness
         _layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));      // no controller: reason and retry
         _layout.Controls.Add(_topRow, 0, 0);
         _layout.Controls.Add(_toggle, 0, 1);
-        _layout.Controls.Add(_colours, 0, 2);
-        _layout.Controls.Add(_brightnessRow, 0, 3);
+        _layout.Controls.Add(_colourSlot, 0, 2);
+        _layout.Controls.Add(_brightnessSlot, 0, 3);
         _layout.Controls.Add(_noticeRow, 0, 4);
         Controls.Add(_layout);
 
@@ -1448,7 +1456,6 @@ internal sealed partial class ToggleForm : Form
         _effects.ShowSelection(effectKey);
 
         _colours.Colour = colour;
-        _colours.Visible = usesColour;
         _colours.Invalidate();
 
         // Brightness scales the colour before it is sent, so the four
@@ -1473,7 +1480,6 @@ internal sealed partial class ToggleForm : Form
         }
 
         ShowBrightnessValue();
-        _brightnessRow.Visible = showBrightness;
 
         // Everything in the notification area speaks for the whole board, never for whatever
         // single channel the selector happens to point at: the entry there switches the board

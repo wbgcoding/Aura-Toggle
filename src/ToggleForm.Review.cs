@@ -91,7 +91,7 @@ internal sealed partial class ToggleForm
 
     /// <summary>The effect the list names, and whether the chips and the slider are on show.</summary>
     internal string ShownForReview() =>
-        $"{AuraPresets.Find(_effects.Selected?.Key ?? "")?.Mode} chips {_colours.Visible} slider {_brightnessRow.Visible}";
+        $"{AuraPresets.Find(_effects.Selected?.Key ?? "")?.Mode} chips {_colourSlot.Wanted} slider {_brightnessSlot.Wanted}";
 
     /// <summary>Whether the files agree with the window, with the lighting on or off as asked, and with the green chip if asked.</summary>
     internal bool BoardForReview(bool green, bool on)
@@ -101,6 +101,11 @@ internal sealed partial class ToggleForm
         return stored == _displayed && stored.On == on && AuraPresets.Find(_effects.Selected?.Key ?? "")?.Mode == stored.Mode
             && (!green || stored.Colour.ToArgb() == System.Drawing.Color.FromArgb(0, 255, 0).ToArgb());
     }
+
+    /// <summary>Slides the chips and the brightness row in or out, whatever effect runs.</summary>
+    internal void RowsForReview(bool shown) => ResizeToContent(shown, shown);
+
+    internal float RowsShareForReview => _brightnessSlot.ShareForReview;
 
     /// <summary>What the occlusion check sees right now.</summary>
     internal string DescribeOcclusion() => _occlusion?.DescribeForReview() ?? "no occlusion watch";

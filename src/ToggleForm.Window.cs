@@ -404,16 +404,6 @@ internal sealed partial class ToggleForm
             + _topRow.PreferredSize.Height
             + _toggle.Margin.Vertical + this.Scaled(ToggleHeight);
 
-        if (showColour)
-        {
-            wanted += _colours.Height + _colours.Margin.Vertical;
-        }
-
-        if (showBrightness)
-        {
-            wanted += _brightnessRow.PreferredSize.Height + _brightnessRow.Margin.Vertical;
-        }
-
         // Measured once: the property behind it walks every entry in the effect list.
         int width = WantedWidth;
 
@@ -424,12 +414,28 @@ internal sealed partial class ToggleForm
             wanted += _noticeRow.PreferredSize.Height + _noticeRow.Margin.Vertical;
         }
 
-        Trace($"ResizeToContent {ClientSize} -> {width}x{wanted}");
-        if (ClientSize.Height != wanted || ClientSize.Width != width)
+        _sizeWithoutRows = new Size(width, wanted);
+        bool changes = _colourSlot.Turn(showColour) | _brightnessSlot.Turn(showBrightness);
+        if (changes)
         {
-            ClientSize = new Size(width, wanted);
-            KeepOnScreen();
+            _colourSlot.StartFromHere();
+            _brightnessSlot.StartFromHere();
         }
+
+        if (changes && Opacity > 0 && WindowState == FormWindowState.Normal)
+        {
+            _rows.Restart(Motion.Rows);
+        }
+        else if (changes)
+        {
+            _rows.Set(1);
+        }
+        else
+        {
+            FitRows();
+        }
+
+        Trace($"ResizeToContent {width}x{wanted} -> {ClientSize}");
 
         // The panels inside the window keep the width they had before a display-scale change:
         // WinForms rescales their bounds itself, and the client size set above does not re-run the
@@ -439,6 +445,36 @@ internal sealed partial class ToggleForm
         // window, which is why overflow checks miss it. One layout pass here brings both up
         // to date.
         PerformLayout();
+    }
+
+    /// <summary>What the window needs with neither the chips nor the brightness row.</summary>
+    private Size _sizeWithoutRows;
+
+    /// <summary>
+    /// Gives the chips and the brightness row the height they have reached and the window exactly the
+    /// rest, so nothing above them moves while they slide.
+    /// </summary>
+    private void FitRows()
+    {
+        _layout.SuspendLayout();
+        try
+        {
+            var wanted = new Size(_sizeWithoutRows.Width,
+                _sizeWithoutRows.Height + _colourSlot.Fit(_rows.Value, _rows.Moving) + _brightnessSlot.Fit(_rows.Value, _rows.Moving));
+            if (ClientSize != wanted)
+            {
+                ClientSize = wanted;
+                KeepOnScreen();
+            }
+        }
+        finally
+        {
+            _layout.ResumeLayout(true);
+        }
+
+        // With the window's new edge rather than when the queue runs empty.
+        _colourSlot.Refresh();
+        _brightnessSlot.Refresh();
     }
 
     /// <summary>

@@ -68,8 +68,9 @@ internal static partial class Program
 
             var cases = new (string Name, Control Owner, string Part, Action There, Action Back)[]
             {
-                ("word", button, "word", () => Word(false), () => Word(true)),
+                ("light", button, "light", () => Word(false), () => Word(true)),
                 ("picture", button, "picture", () => button.Show(true, 2, violet), () => button.Show(true, 5, violet)),
+                ("rows", form, "rows", () => form.RowsForReview(false), () => form.RowsForReview(true)),
                 ("highlight", gear, "highlight",
                     () => CallPart(gear, "OnMouseEnter", EventArgs.Empty), () => CallPart(gear, "OnMouseLeave", EventArgs.Empty)),
                 ("gear", gear, "turn", () => gear.Turned = true, () => gear.Turned = false),
@@ -79,6 +80,7 @@ internal static partial class Program
             };
 
             Word(true);
+            form.RowsForReview(true);
             CallPart(strip, "Choose", 7);
             await Task.Delay(600);
 
@@ -87,6 +89,8 @@ internal static partial class Program
                 var steps = new List<(double At, float Value)>();
                 long started = 0;
                 bool photo = false;
+                Rectangle before = button.Bounds;
+                bool stoodStill = true;
                 Glide.SteppedForReview = (glide, control) =>
                 {
                     if (control != owner || glide.Name != part)
@@ -95,7 +99,9 @@ internal static partial class Program
                     }
 
                     double at = Stopwatch.GetElapsedTime(started).TotalMilliseconds;
-                    steps.Add((at, glide.Value));
+                    // The rows run from where they are, so their share is what has to flow.
+                    steps.Add((at, name == "rows" ? form.RowsShareForReview : name == "gear" ? glide.Value / 90 : glide.Value));
+                    stoodStill &= button.Bounds == before;
                     if (photo && at > 50)
                     {
                         photo = false;
@@ -139,10 +145,10 @@ internal static partial class Program
                 float jump = turned.Zip(turned.Skip(1), (a, b) => Math.Abs(b.Value - a.Value)).DefaultIfEmpty().Max();
                 float whole = open.Count == 0 ? 0 : Math.Abs(open[^1].Value - open[0].Value);
                 bool ok = open.Count >= 5 && close.Count >= 5 && still.Count == 0 && whole > 0.9f &&
-                    (restarts || jump < whole * 0.5f);
+                    (restarts || jump < whole * 0.5f) && stoodStill;
                 exitCode |= ok ? 0 : 1;
                 lines.Add($"{(ok ? "PASS" : "FAIL")} {name}: {open.Count} frames in {(open.Count == 0 ? 0 : open[^1].At):0} ms, "
-                    + $"back {close.Count}, turned round {turned.Count} (largest step {jump:0.00} of {whole:0.00}), movement off {still.Count}");
+                    + $"back {close.Count}, turned round {turned.Count} (largest step {jump:0.00} of {whole:0.00}), movement off {still.Count}{(stoodStill ? "" : ", the button MOVED")}");
 
                 // The ring counts in chips, so its way is written in pixels; the rest run from 0 to 1.
                 float unit = name == "ring" ? strip.Width / 10f : 100;
@@ -224,8 +230,7 @@ internal static partial class Program
         float jump = there.Zip(there.Skip(1)).Concat(back.Zip(back.Skip(1)))
             .Select(pair => Math.Abs(pair.Second.Value - pair.First.Value)).DefaultIfEmpty(1).Max();
 
-        // The gear takes a click this soon after a close for the second half of the same one.
-        bool continued = name == "settings" ? turned.Count == 0 : turned.Count > 0 && turned[0].Value > 0.1f;
+        bool continued = turned.Count > 0 && turned[0].Value > 0.1f;
         bool ok = there.Count >= 5 && back.Count >= 5 && there[^1].Value == 1 && back[^1].Value == 0
             && jump < 0.5f && continued && still.Count == 0
             && size == without && !size.IsEmpty && inFront;

@@ -17,6 +17,7 @@ internal static partial class Program
     /// "flicker brightness" moves the main window's slider while every switch takes 400 ms, as on a
     /// board with several channels. "flicker popups" opens and closes the effect list and the settings
     /// panel in turn, for a recording of how they roll out and back in; "flicker still" does it with movement off, for comparison.
+    /// "flicker switch" turns the big button off and on with the rows under it sliding along.
     /// </summary>
     private static int ReviewFlicker(string what)
     {
@@ -54,6 +55,21 @@ internal static partial class Program
             form.TopMost = true;
             form.Location = Point.Empty;
             await Task.Delay(1500);
+            if (what == "switch")
+            {
+                Motion.AllowedForReview = true;
+                for (int i = 0; i < 6; i++)
+                {
+                    bool on = i % 2 == 1;
+                    form.ToggleForReview.Show(on, AuraState.ModeStatic, Color.FromArgb(140, 80, 255));
+                    form.ToggleForReview.Text = on ? Strings.ButtonStateOn : Strings.ButtonStateOff;
+                    form.RowsForReview(on);
+                    await Task.Delay(900);
+                }
+
+                return;
+            }
+
             if (what == "brightness")
             {
                 await Task.Delay(1500);
@@ -70,6 +86,7 @@ internal static partial class Program
             {
                 Motion.AllowedForReview = what == "popups";
                 await Task.Delay(1500);
+                Motion.AllowedForReview = true;
                 for (int i = 0; i < 6; i++)
                 {
                     if (i % 2 == 0)
