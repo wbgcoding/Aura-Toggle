@@ -1466,9 +1466,25 @@ internal abstract class FlatControl : Control
         // rounded shape, which on a panel of a different shade shows up as a square halo
         // around buttons inside the popups.
         ForeColor = Theme.Text;
+        _hover = new Glide(this, "highlight", Invalidate);
     }
 
     protected bool Hovered => _hovered;
+
+    /// <summary>How far the highlight under the pointer has come up, 0 to 1.</summary>
+    protected float HoverAmount => _hover.Value;
+
+    private readonly Glide _hover;
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            _hover.Dispose();
+        }
+
+        base.Dispose(disposing);
+    }
 
     protected bool Pressed => _pressed;
 
@@ -1560,6 +1576,7 @@ internal abstract class FlatControl : Control
     protected override void OnMouseEnter(EventArgs e)
     {
         _hovered = true;
+        _hover.To(1, Motion.Highlight);
         Invalidate();
         base.OnMouseEnter(e);
     }
@@ -1568,6 +1585,7 @@ internal abstract class FlatControl : Control
     {
         _hovered = false;
         _pressed = false;
+        _hover.To(0, Motion.Highlight);
         Invalidate();
         base.OnMouseLeave(e);
     }

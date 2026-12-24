@@ -55,7 +55,11 @@ internal sealed class Select : FlatControl
         Radius = 9;
         DesignHeight = 34;
         AccessibleRole = AccessibleRole.ComboBox;
+        _turn = new Glide(this, "turn", Invalidate);
     }
+
+    /// <summary>How far the chevron has turned: 0 points down, 1 up while the list is open.</summary>
+    private readonly Glide _turn;
 
     /// <summary>The closed control paints its choice by hand, so it has to hand the text over as its value.</summary>
     protected override AccessibleObject CreateAccessibilityInstance() => new SelectAccessibleObject(this);
@@ -355,6 +359,7 @@ internal sealed class Select : FlatControl
             {
                 _popup = null;
                 _popupClosedAt = Environment.TickCount64;
+                _turn.To(0, Motion.Move);
             }
 
             PopupClosed?.Invoke(this, EventArgs.Empty);
@@ -362,6 +367,7 @@ internal sealed class Select : FlatControl
         };
 
         PopupOpening?.Invoke(this, EventArgs.Empty);
+        _turn.To(1, Motion.Move);
 
         // Height + 4 below this control, and the same distance above it when there is no room
         // below: measured from this control rather than assumed, since the drop downs inside the
@@ -378,8 +384,9 @@ internal sealed class Select : FlatControl
         var bounds = new RectangleF(0.5f, 0.5f, Width - 1f, Height - 1f);
         using GraphicsPath path = Theme.RoundedRectangle(bounds, Radius);
 
-        using (var fill = new SolidBrush(Enabled && Hovered ? Theme.SurfaceHover : Theme.Surface))
-        using (var pen = new Pen(Enabled && Hovered ? Theme.Accent : Theme.Border))
+        float highlight = Enabled ? HoverAmount : 0;
+        using (var fill = new SolidBrush(Theme.Blend(Theme.Surface, Theme.SurfaceHover, highlight)))
+        using (var pen = new Pen(Theme.Blend(Theme.Border, Theme.Accent, highlight)))
         {
             g.FillPath(fill, path);
             g.DrawPath(pen, path);
@@ -422,12 +429,16 @@ internal sealed class Select : FlatControl
             EndCap = LineCap.Round,
         };
 
+        GraphicsState upright = g.Save();
+        g.TranslateTransform(centre.X, centre.Y);
+        g.RotateTransform(180 * _turn.Value);
         g.DrawLines(pen, new[]
         {
-            new Point(centre.X - arm, centre.Y - rise),
-            new Point(centre.X, centre.Y + rise),
-            new Point(centre.X + arm, centre.Y - rise),
+            new Point(-arm, -rise),
+            new Point(0, rise),
+            new Point(arm, -rise),
         });
+        g.Restore(upright);
     }
 
     protected override void Dispose(bool disposing)
@@ -435,6 +446,7 @@ internal sealed class Select : FlatControl
         if (disposing)
         {
             _icons.Dispose();
+            _turn.Dispose();
         }
 
         base.Dispose(disposing);
@@ -670,9 +682,14 @@ internal sealed class SelectPopup : PopupForm
 
         if (height != ClientSize.Height)
         {
-            ClientSize = new Size(ClientSize.Width, height);
+            // A list that opened upwards stands on its control, so it is the top edge that gives.
+            int change = height - ClientSize.Height;
+            SetBounds(Left, _above ? Top - change : Top, Width, Height + change);
         }
     }
+
+    /// <summary>Whether the list opened upwards for want of room below its control.</summary>
+    private bool _above;
 
     protected override void Dispose(bool disposing)
     {
@@ -771,6 +788,7 @@ internal sealed class SelectPopup : PopupForm
     {
         Fit(Screen.FromPoint(at).WorkingArea);
         Place(at, flipAbove);
+        _above = Top < at.Y;
 
         if (owner == null)
         {

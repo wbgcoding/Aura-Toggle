@@ -1,0 +1,160 @@
+using System;
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+using System.Windows.Forms;
+
+namespace AuraToggle;
+
+/// <summary>
+/// The durations and the one curve every moving control shares, so like things move alike.
+/// </summary>
+internal static class Motion
+{
+    /// <summary>A highlight coming or going under the pointer.</summary>
+    public const int Highlight = 120;
+
+    /// <summary>A small part changing place: a switch knob, a ring, a chevron.</summary>
+    public const int Move = 180;
+
+    /// <summary>The big button changing to another picture.</summary>
+    public const int Picture = 240;
+
+    /// <summary>A field refusing what was typed.</summary>
+    public const int Refuse = 280;
+
+    /// <summary>
+    /// Whether controls may move at all: the Windows setting "Animation effects". Asked at each
+    /// start of a movement, so a change of the setting counts at once.
+    /// </summary>
+    public static bool Allowed
+    {
+        get
+        {
+#if REVIEW
+            if (AllowedForReview is bool forced)
+            {
+                return forced;
+            }
+#endif
+            return !SystemParametersInfoW(GetClientAreaAnimation, 0, out int on, 0) || on != 0;
+        }
+    }
+
+#if REVIEW
+    /// <summary>Surface tool and tests only: movement on or off whatever Windows says.</summary>
+    internal static bool? AllowedForReview { get; set; }
+#endif
+
+    /// <summary>Quick at first and settling gently: where <paramref name="part"/> (0 to 1) of the
+    /// time has got to.</summary>
+    public static float Ease(double part)
+    {
+        double left = 1 - Math.Clamp(part, 0, 1);
+        return (float)(1 - (left * left * left));
+    }
+
+    private const uint GetClientAreaAnimation = 0x1042; // SPI_GETCLIENTAREAANIMATION
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool SystemParametersInfoW(uint action, uint parameter, out int value, uint update);
+}
+
+/// <summary>
+/// One number of a control that moves to a new value instead of jumping there. A new target taken
+/// up on the way continues from where the number is. With movement off, or while the control cannot
+/// be seen, it arrives at once.
+/// </summary>
+internal sealed class Glide : IDisposable
+{
+    private readonly Control _owner;
+    private readonly Action _changed;
+    private FrameClock? _frames;
+    private float _from;
+    private float _target;
+    private long _started;
+    private int _duration;
+
+    /// <param name="name">What moves, for telling the parts of one control apart.</param>
+    /// <param name="changed">Runs on every step and at the end; usually a repaint.</param>
+    public Glide(Control owner, string name, Action changed, float value = 0)
+    {
+        Name = name;
+        _owner = owner;
+        _changed = changed;
+        _from = _target = value;
+    }
+
+    public string Name { get; }
+
+    public bool Moving { get; private set; }
+
+    public float Value => Moving
+        ? _from + ((_target - _from) * Motion.Ease(Stopwatch.GetElapsedTime(_started).TotalMilliseconds / _duration))
+        : _target;
+
+    public void To(float target, int milliseconds)
+    {
+        if (target == _target)
+        {
+            return;
+        }
+
+        if (!Motion.Allowed || !_owner.IsHandleCreated || !_owner.Visible)
+        {
+            Set(target);
+            return;
+        }
+
+        _from = Value;
+        _target = target;
+        _duration = milliseconds;
+        _started = Stopwatch.GetTimestamp();
+        Moving = true;
+        _frames ??= new FrameClock(_owner, Step);
+        _frames.Enabled = true;
+        Report();
+    }
+
+    /// <summary>Takes a value at once, ending any movement.</summary>
+    public void Set(float value)
+    {
+        Stop();
+        _from = _target = value;
+        _changed();
+    }
+
+    private void Step()
+    {
+        if (Stopwatch.GetElapsedTime(_started).TotalMilliseconds >= _duration)
+        {
+            Stop();
+        }
+
+        Report();
+    }
+
+#if REVIEW
+    /// <summary>Surface tool only: every step of every movement, for the motion report.</summary>
+    internal static Action<Glide, Control>? SteppedForReview { get; set; }
+#endif
+
+    private void Report()
+    {
+        _changed();
+#if REVIEW
+        SteppedForReview?.Invoke(this, _owner);
+#endif
+    }
+
+    private void Stop()
+    {
+        Moving = false;
+        if (_frames != null)
+        {
+            _frames.Enabled = false;
+        }
+    }
+
+    public void Dispose() => Stop();
+}

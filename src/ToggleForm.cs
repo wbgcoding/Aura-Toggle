@@ -1568,6 +1568,7 @@ internal sealed partial class ToggleForm : Form
         {
             _settingsPopup = null;
             _settingsClosedAt = Environment.TickCount64;
+            _gear.Turned = false;
             popup.Dispose();
         };
 
@@ -1580,6 +1581,7 @@ internal sealed partial class ToggleForm : Form
         var anchor = new Point(
             this.RectangleToScreen(this.ClientRectangle).Right - this.Scaled(SettingsEdgeGap),
             _gear.PointToScreen(new Point(0, _gear.Height + this.Scaled(6))).Y);
+        _gear.Turned = true;
         popup.Open(anchor, this);
     }
 
@@ -2603,7 +2605,6 @@ internal sealed partial class ToggleForm : Form
         (byte red, byte green, byte blue) =
             AuraState.Dim(paintedColour.R, paintedColour.G, paintedColour.B, paintedBrightness);
 
-        _toggle.Text = on ? Strings.ButtonStateOn : Strings.ButtonStateOff;
         _toggle.Animate = _settings.Animate;
 
         // A step of the slider still waiting to be painted is out of date now.
@@ -2611,7 +2612,9 @@ internal sealed partial class ToggleForm : Form
 
         // The button previews what the lighting actually looks like, brightness included; the
         // chips and the list icons keep showing the pure colour, because that is the choice.
+        // Before the new word is set: the old one is still needed for rolling out.
         _toggle.Show(on, painted, Color.FromArgb(red, green, blue));
+        _toggle.Text = on ? Strings.ButtonStateOn : Strings.ButtonStateOff;
 
         _effects.Colour = colour;
 

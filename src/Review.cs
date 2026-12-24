@@ -35,7 +35,7 @@ internal static partial class Program
         if (surface is not ("settings" or "error" or "editor" or "rename" or "layout" or "gear"
             or "tip" or "preview" or "caption"))
         {
-            WriteError("Usage: AuraToggle -review settings|error|editor|rename|layout|gear|tip|preview|caption|engine|perf|flicker|drag|order|ids [scale%]");
+            WriteError("Usage: AuraToggle -review settings|error|editor|rename|layout|gear|tip|preview|caption|engine|perf|flicker|drag|order|motion|ids [scale%]");
             return 2;
         }
 
@@ -662,6 +662,11 @@ internal static partial class Program
             return ReviewDrag();
         }
 
+        if (surface == "motion")
+        {
+            return ReviewMotion();
+        }
+
         if (surface == "order")
         {
             return ReviewOrder();
@@ -1170,6 +1175,9 @@ internal static partial class Program
 
         string theme = args.Length > 6 ? args[6] : "system";
         Theme.ContrastForReview = theme == "contrast";
+
+        // A picture shows the state, never the way to it.
+        Motion.AllowedForReview = false;
 
         ApplicationConfiguration.Initialize();
 #pragma warning disable WFO5001 // colour mode support is still marked experimental

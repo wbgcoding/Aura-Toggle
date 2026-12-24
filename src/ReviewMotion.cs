@@ -1,0 +1,185 @@
+#if REVIEW
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Drawing;
+using System.IO;
+using System.Linq;
+using System.Reflection;
+using System.Text.Json;
+using System.Threading.Tasks;
+using System.Windows.Forms;
+
+namespace AuraToggle;
+
+internal static partial class Program
+{
+    /// <summary>
+    /// "motion": every moving part once there, once back, once turned round halfway and once with
+    /// movement switched off, where it has to arrive without a single step. Writes the course of
+    /// each as <c>%TEMP%\aura-motion-*.frames.json</c>, one picture from the middle of the way as
+    /// <c>.png</c>, and the verdicts to <c>%TEMP%\aura-motion.txt</c>.
+    /// </summary>
+    private static int ReviewMotion()
+    {
+        ApplicationConfiguration.Initialize();
+        ToggleForm.ReviewDevices = ReviewControllers();
+        Motion.AllowedForReview = true;
+
+        string folder = Path.GetTempPath();
+        var lines = new List<string>();
+        int exitCode = 0;
+
+        var form = new ToggleForm();
+        var small = new Form
+        {
+            Text = "Parts",
+            FormBorderStyle = FormBorderStyle.FixedToolWindow,
+            StartPosition = FormStartPosition.Manual,
+            Location = new Point(20, 20),
+            BackColor = Theme.Surface,
+        };
+        small.ClientSize = new Size(small.Scaled(260), small.Scaled(90));
+        var knob = new ToggleSwitch { Location = new Point(30, 30) };
+        small.Controls.Add(knob);
+
+        form.Shown += async (_, _) =>
+        {
+            form.TopMost = true;
+            small.Show(form);
+            small.TopMost = true;
+            await Task.Delay(2500);
+
+            EffectButton button = form.ToggleForReview;
+            GlyphButton gear = Parts(form).OfType<GlyphButton>().First();
+            ColourStrip strip = Parts(form).OfType<ColourStrip>().First();
+            Select list = Parts(form).OfType<Select>().First();
+            Color violet = Color.FromArgb(140, 80, 255);
+
+            void Word(bool on)
+            {
+                button.Show(on, 5, violet);
+                button.Text = on ? Strings.ButtonStateOn : Strings.ButtonStateOff;
+            }
+
+            var cases = new (string Name, Control Owner, string Part, Action There, Action Back)[]
+            {
+                ("word", button, "word", () => Word(false), () => Word(true)),
+                ("picture", button, "picture", () => button.Show(true, 2, violet), () => button.Show(true, 5, violet)),
+                ("highlight", gear, "highlight",
+                    () => CallPart(gear, "OnMouseEnter", EventArgs.Empty), () => CallPart(gear, "OnMouseLeave", EventArgs.Empty)),
+                ("gear", gear, "turn", () => gear.Turned = true, () => gear.Turned = false),
+                ("chevron", list, "turn", () => TurnPart(list, 1), () => TurnPart(list, 0)),
+                ("ring", strip, "ring", () => CallPart(strip, "Choose", 1), () => CallPart(strip, "Choose", 7)),
+                ("switch", knob, "knob", () => knob.Checked = true, () => knob.Checked = false),
+            };
+
+            Word(true);
+            strip.Visible = true;
+            CallPart(strip, "Choose", 7);
+            await Task.Delay(600);
+
+            foreach ((string name, Control owner, string part, Action there, Action back) in cases)
+            {
+                var steps = new List<(double At, float Value)>();
+                long started = 0;
+                bool photo = false;
+                Glide.SteppedForReview = (glide, control) =>
+                {
+                    if (control != owner || glide.Name != part)
+                    {
+                        return;
+                    }
+
+                    double at = Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+                    steps.Add((at, glide.Value));
+                    if (photo && at > 50)
+                    {
+                        photo = false;
+                        using var picture = new Bitmap(owner.Width, owner.Height);
+                        owner.DrawToBitmap(picture, new Rectangle(Point.Empty, owner.Size));
+                        picture.Save(Path.Combine(folder, $"aura-motion-{name}.png"));
+                    }
+                };
+
+                async Task<List<(double At, float Value)>> Run(Action act, Action? turn = null)
+                {
+                    steps.Clear();
+                    started = Stopwatch.GetTimestamp();
+                    act();
+                    if (turn != null)
+                    {
+                        await Task.Delay(80);
+                        turn();
+                    }
+
+                    await Task.Delay(600);
+                    return steps.ToList();
+                }
+
+                List<(double At, float Value)> open = await Run(there);
+                List<(double At, float Value)> close = await Run(back);
+                List<(double At, float Value)> turned = await Run(there, back);
+
+                // Its own run: taking the picture costs a frame or two and would spoil the timing.
+                photo = true;
+                await Run(there);
+                await Run(back);
+
+                Motion.AllowedForReview = false;
+                List<(double At, float Value)> still = await Run(there);
+                await Run(back);
+                Motion.AllowedForReview = true;
+
+                // The picture fade starts over at each change, holding the mixture it had reached.
+                bool restarts = name == "picture";
+                float jump = turned.Zip(turned.Skip(1), (a, b) => Math.Abs(b.Value - a.Value)).DefaultIfEmpty().Max();
+                float whole = open.Count == 0 ? 0 : Math.Abs(open[^1].Value - open[0].Value);
+                bool ok = open.Count >= 5 && close.Count >= 5 && still.Count == 0 && whole > 0.9f &&
+                    (restarts || jump < whole * 0.5f);
+                exitCode |= ok ? 0 : 1;
+                lines.Add($"{(ok ? "PASS" : "FAIL")} {name}: {open.Count} frames in {(open.Count == 0 ? 0 : open[^1].At):0} ms, "
+                    + $"back {close.Count}, turned round {turned.Count} (largest step {jump:0.00} of {whole:0.00}), movement off {still.Count}");
+
+                object Phase(string phase, List<(double At, float Value)> run) => new
+                {
+                    name = phase,
+                    frames = run.Select(step => new
+                    {
+                        t = step.At,
+                        boxes = new Dictionary<string, float[]> { [part] = [step.Value * 100, 0, 10, 10] },
+                    }),
+                };
+
+                File.WriteAllText(Path.Combine(folder, $"aura-motion-{name}.frames.json"), JsonSerializer.Serialize(new
+                {
+                    surface = name,
+                    size = $"{form.DeviceDpi} dpi",
+                    trigger = part,
+                    restores = !restarts,
+                    elements = new Dictionary<string, object> { [part] = new { name = part, parent = "", interactive = false } },
+                    phases = new[] { Phase("open", open), Phase("close", close) },
+                }));
+            }
+
+            Glide.SteppedForReview = null;
+            File.WriteAllLines(Path.Combine(folder, "aura-motion.txt"), lines);
+            Environment.Exit(exitCode);
+        };
+
+        Application.Run(form);
+        return exitCode;
+    }
+
+    private static IEnumerable<Control> Parts(Control parent) =>
+        parent.Controls.Cast<Control>().SelectMany(child => Parts(child).Prepend(child));
+
+    private const BindingFlags AnyPart = BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public;
+
+    private static void CallPart(Control control, string method, object argument) =>
+        control.GetType().GetMethod(method, AnyPart, [argument.GetType()])!.Invoke(control, [argument]);
+
+    private static void TurnPart(Select list, float target) =>
+        ((Glide)typeof(Select).GetField("_turn", AnyPart)!.GetValue(list)!).To(target, Motion.Move);
+}
+#endif

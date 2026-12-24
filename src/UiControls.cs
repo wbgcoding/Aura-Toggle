@@ -78,6 +78,61 @@ internal sealed class EffectButton : FlatControl
         // Otherwise the second of two quick clicks arrives as a double click and is lost.
         SetStyle(ControlStyles.StandardDoubleClick, false);
         _frames = new FrameClock(this, Invalidate);
+        _fade = new Glide(this, "picture", OnFaded, 1);
+        _roll = new Glide(this, "word", Invalidate);
+    }
+
+    /// <summary>The picture before the last change and how far the new one has come through it.</summary>
+    private readonly Glide _fade;
+    private Bitmap? _before;
+
+    /// <summary>The two state words as on a reel: 0 shows "Off", 1 shows "On".</summary>
+    private readonly Glide _roll;
+    private Bitmap? _wordBefore;
+
+    /// <summary>Nothing fades in before there is a first picture to fade from.</summary>
+    private bool _painted;
+
+    private void OnFaded()
+    {
+        if (!_fade.Moving)
+        {
+            _before?.Dispose();
+            _before = null;
+        }
+
+        Invalidate();
+    }
+
+    /// <summary>
+    /// Keeps the picture on show, taken before the state changes, for the new one to come through.
+    /// Taken in the middle of an earlier change it holds that mixture, so nothing jumps.
+    /// </summary>
+    private void FadeFromHere(bool on)
+    {
+        if (!_painted || !Visible || !Enabled || Width <= 0 || Height <= 0 || !Motion.Allowed)
+        {
+            _roll.Set(on ? 1 : 0);
+            return;
+        }
+
+        var picture = new Bitmap(Width, Height, PixelFormat.Format32bppPArgb);
+        using (Graphics g = Graphics.FromImage(picture))
+        {
+            PaintBody(g);
+        }
+
+        _fade.Set(0);
+        _before = picture;
+        _fade.To(1, Motion.Picture);
+
+        if (_on != on)
+        {
+            _wordBefore?.Dispose();
+            _wordBefore = _wordImage;
+            _wordImage = null;
+            _roll.To(on ? 1 : 0, Motion.Picture);
+        }
     }
 
     /// <summary>The button is a switch: a screen reader should hear "checked" while the lighting is on.</summary>
@@ -114,6 +169,11 @@ internal sealed class EffectButton : FlatControl
     public void Show(bool on, byte mode, Color colour)
     {
         bool changed = _on != on;
+        if (changed || (on && _mode != mode))
+        {
+            FadeFromHere(on);
+        }
+
         _on = on;
         _mode = mode;
         _colour = colour;
@@ -215,6 +275,11 @@ internal sealed class EffectButton : FlatControl
             _surface.Dispose();
             _boldFont?.Dispose();
             _shadowImage?.Dispose();
+            _wordImage?.Dispose();
+            _fade.Dispose();
+            _roll.Dispose();
+            _before?.Dispose();
+            _wordBefore?.Dispose();
             _washBrush.Dispose();
             _dimBrush.Dispose();
             _fillBrush.Dispose();
@@ -256,6 +321,15 @@ internal sealed class EffectButton : FlatControl
     private void PaintButton(PaintEventArgs e)
     {
         Graphics g = e.Graphics;
+        PaintBody(g);
+        DrawFocusRing(g, Outline(new Rectangle(0, 0, Width, Height)));
+        DrawTrackedLabel(g);
+        _painted = true;
+    }
+
+    /// <summary>Everything but the focus ring and the state word.</summary>
+    private void PaintBody(Graphics g)
+    {
         Theme.Prepare(g);
         g.Clear(BackColor);
 
@@ -273,7 +347,7 @@ internal sealed class EffectButton : FlatControl
                 EffectPainter.Render(surface, area, _mode, _colour, seconds, _animate);
 
                 // A dark wash keeps the label readable over bright and pale effects alike.
-                _washBrush.Color = Color.FromArgb(Hovered ? 52 : 74, 0, 0, 0);
+                _washBrush.Color = Color.FromArgb(Pressed ? 104 : (int)(74 - (22 * HoverAmount)), 0, 0, 0);
                 surface.FillRectangle(_washBrush, area);
 
                 if (_busy)
@@ -287,7 +361,7 @@ internal sealed class EffectButton : FlatControl
         {
             Color fill = !Enabled
                 ? Theme.NeutralSoft
-                : Hovered ? Theme.Blend(Theme.Neutral, Theme.Knob, 0.12) : Theme.Neutral;
+                : Theme.Blend(Theme.Neutral, Theme.Knob, 0.12 * HoverAmount);
 
             fill = Pressed ? Theme.Scale(fill, 0.9) : fill;
 
@@ -297,8 +371,18 @@ internal sealed class EffectButton : FlatControl
             g.FillPath(_fillBrush, path);
         }
 
-        DrawFocusRing(g, path);
-        DrawTrackedLabel(g);
+        if (_before != null && _fade.Moving)
+        {
+            DrawFaded(g, _before, 0, 0, 1 - _fade.Value);
+        }
+    }
+
+    private static void DrawFaded(Graphics g, Bitmap picture, int x, int y, float opacity)
+    {
+        using var attributes = new ImageAttributes();
+        attributes.SetColorMatrix(new ColorMatrix { Matrix33 = Math.Clamp(opacity, 0, 1) });
+        g.DrawImage(picture, new Rectangle(x, y, picture.Width, picture.Height),
+            0, 0, picture.Width, picture.Height, GraphicsUnit.Pixel, attributes);
     }
 
     /// <summary>The rounded outline, kept while the size and corner stay the same: the button
@@ -340,9 +424,21 @@ internal sealed class EffectButton : FlatControl
         // A soft shadow keeps the label legible even over the brightest frame of an effect.
         // White over an effect, whose dark wash is made for it, in every theme.
         Color colour = !Enabled ? Theme.Disabled : _on ? Color.White : Theme.Knob;
-        if (_shadowImage == null || _shadowColour != colour)
+        if (_shadowImage == null || _wordImage == null || _shadowColour != colour)
         {
             RenderShadow(colour);
+        }
+
+        if (_roll.Moving)
+        {
+            // "On" comes up from below while "Off" leaves upwards, and the other way round, so a
+            // click in the middle of it runs the same way back.
+            float reel = _roll.Value;
+            float travel = _labelHeight * 0.7f;
+            (Bitmap? off, Bitmap? on) = _on ? (_wordBefore, _wordImage) : (_wordImage, _wordBefore);
+            DrawWord(g, off, -travel * reel, 1 - reel);
+            DrawWord(g, on, travel * (1 - reel), reel);
+            return;
         }
 
         int baseX = (Width - _labelWidth) / 2;
@@ -358,6 +454,18 @@ internal sealed class EffectButton : FlatControl
             x += _labelWidths[i] + spacing;
         }
     }
+
+    private void DrawWord(Graphics g, Bitmap? word, float offset, float opacity)
+    {
+        if (word != null)
+        {
+            DrawFaded(g, word, (Width - word.Width) / 2, ((Height - word.Height) / 2) + (int)Math.Round(offset), opacity);
+        }
+    }
+
+    /// <summary>The letters on their shadow as one picture, for the moment the word is moving:
+    /// GDI text can be neither faded nor placed on part of a pixel.</summary>
+    private Bitmap? _wordImage;
 
     /// <summary>
     /// Draws the label's shadow into <see cref="_shadowImage"/>. GDI text ignores alpha, so the
@@ -407,6 +515,7 @@ internal sealed class EffectButton : FlatControl
         float strength = Enabled ? ShadowStrength : ShadowStrength * 0.35f;
 
         var output = new int[width * height];
+        var word = new int[width * height];
         for (int py = 0; py < height; py++)
         {
             for (int px = 0; px < width; px++)
@@ -417,27 +526,40 @@ internal sealed class EffectButton : FlatControl
                 // premultiplied form only its alpha is ever set.
                 float s = above >= 0 ? Math.Min(1f, shadow[(above * width) + px] * 2f) * strength : 0f;
                 output[(py * width) + px] = (int)Math.Round(s * 255) << 24;
+
+                float c = coverage[(py * width) + px];
+                word[(py * width) + px] = ((int)Math.Round((c + (s * (1 - c))) * 255) << 24) |
+                    ((int)(colour.R * c) << 16) | ((int)(colour.G * c) << 8) | (int)(colour.B * c);
             }
         }
 
         _shadowImage?.Dispose();
-        _shadowImage = new Bitmap(width, height, PixelFormat.Format32bppPArgb);
-        BitmapData data = _shadowImage.LockBits(new Rectangle(0, 0, width, height),
+        _shadowImage = Picture(output, width, height);
+        _wordImage?.Dispose();
+        _wordImage = Picture(word, width, height);
+
+        _shadowColour = colour;
+        _shadowPad = pad;
+    }
+
+    private static Bitmap Picture(int[] pixels, int width, int height)
+    {
+        var picture = new Bitmap(width, height, PixelFormat.Format32bppPArgb);
+        BitmapData data = picture.LockBits(new Rectangle(0, 0, width, height),
             ImageLockMode.WriteOnly, PixelFormat.Format32bppPArgb);
         try
         {
             for (int row = 0; row < height; row++)
             {
-                Marshal.Copy(output, row * width, data.Scan0 + (row * data.Stride), width);
+                Marshal.Copy(pixels, row * width, data.Scan0 + (row * data.Stride), width);
             }
         }
         finally
         {
-            _shadowImage.UnlockBits(data);
+            picture.UnlockBits(data);
         }
 
-        _shadowColour = colour;
-        _shadowPad = pad;
+        return picture;
     }
 
     private static int[] ReadPixels(Bitmap bitmap)
@@ -531,6 +653,8 @@ internal sealed class EffectButton : FlatControl
         // The finished picture belongs to the old text, font or gap.
         _shadowImage?.Dispose();
         _shadowImage = null;
+        _wordImage?.Dispose();
+        _wordImage = null;
     }
 }
 
@@ -575,6 +699,43 @@ internal sealed class ColourStrip : FlatControl
             ((Palette.Length + 1) * (ChipAt96 + GapAt96)) - GapAt96 + (InsetAt96 * 2),
             ChipAt96 + (InsetAt96 * 2));
         AccessibleName = Strings.ColourAccessibleName;
+        _ring = new Glide(this, "ring", Invalidate);
+    }
+
+    /// <summary>Where the ring around the chosen chip is on its way to another one, in chips.</summary>
+    private readonly Glide _ring;
+
+    private int ActiveChip
+    {
+        get
+        {
+            int index = Array.FindIndex(Palette, entry => Same(entry, Colour));
+            return index >= 0 ? index : Palette.Length;
+        }
+    }
+
+    /// <summary>Takes a colour the user picked, with the ring travelling to its chip.</summary>
+    private void Take(Color colour)
+    {
+        if (!_ring.Moving)
+        {
+            _ring.Set(ActiveChip);
+        }
+
+        Colour = colour;
+        _ring.To(ActiveChip, Motion.Move);
+        Invalidate();
+        ColourPicked?.Invoke(this, EventArgs.Empty);
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            _ring.Dispose();
+        }
+
+        base.Dispose(disposing);
     }
 
     protected override bool IsInputKey(Keys keyData) =>
@@ -791,21 +952,14 @@ internal sealed class ColourStrip : FlatControl
 
         if (index < Palette.Length)
         {
-            Colour = Palette[index];
-            Invalidate();
-            ColourPicked?.Invoke(this, EventArgs.Empty);
+            Take(Palette[index]);
             return;
         }
 
         _picker?.Close();
         var box = ChipAt(index);
         var popup = new ColourPickerPopup(Colour);
-        popup.ColourChanged += (_, colour) =>
-        {
-            Colour = colour;
-            Invalidate();
-            ColourPicked?.Invoke(this, EventArgs.Empty);
-        };
+        popup.ColourChanged += (_, colour) => Take(colour);
         popup.FormClosed += (_, _) =>
         {
             if (_picker == popup)
@@ -827,6 +981,16 @@ internal sealed class ColourStrip : FlatControl
         g.Clear(BackColor);
 
         bool custom = !Array.Exists(Palette, entry => Same(entry, Colour));
+        bool travelling = _ring.Moving;
+
+        if (travelling)
+        {
+            // Under the chips, so it passes behind the ones on its way.
+            RectangleF ringBox = ChipAt(0);
+            ringBox.Offset(_ring.Value * (Chip + Gap), 0);
+            using var ring = new Pen(Theme.Accent, this.ScaledF(2f));
+            g.DrawEllipse(ring, RectangleF.Inflate(ringBox, this.Scaled(3), this.Scaled(3)));
+        }
 
         for (int i = 0; i <= Palette.Length; i++)
         {
@@ -836,7 +1000,7 @@ internal sealed class ColourStrip : FlatControl
 
             bool keyboard = Focused && ShowFocusCues && i == _focusedChip;
 
-            if (i == _hoveredChip || active || keyboard)
+            if (i == _hoveredChip || (active && !travelling) || keyboard)
             {
                 float width = this.ScaledF(keyboard && !active ? 1.6f : 2f);
                 using var ring = new Pen(
@@ -1039,7 +1203,7 @@ internal sealed class TextField : FlatControl
         using var fill = new SolidBrush(Theme.Surface);
         g.FillPath(fill, path);
 
-        using var border = new Pen(_box.Focused ? Theme.Accent : Hovered ? Theme.Text : Theme.TextMuted);
+        using var border = new Pen(_box.Focused ? Theme.Accent : Theme.Blend(Theme.TextMuted, Theme.Text, HoverAmount));
         g.DrawPath(border, path);
     }
 }
@@ -1052,6 +1216,26 @@ internal sealed class GlyphButton : FlatControl
         Radius = 8;
         DesignSize = new Size(30, 30);
         AccessibleRole = AccessibleRole.PushButton;
+        _turn = new Glide(this, "turn", Invalidate);
+    }
+
+    private readonly Glide _turn;
+
+    /// <summary>A quarter turn while the panel behind the gear is open; at rest it looks the same.</summary>
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    public bool Turned
+    {
+        set => _turn.To(value ? 1 : 0, Motion.Move);
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            _turn.Dispose();
+        }
+
+        base.Dispose(disposing);
     }
 
     protected override void OnPaint(PaintEventArgs e)
@@ -1068,9 +1252,16 @@ internal sealed class GlyphButton : FlatControl
         // next. Hover and press show in the gear's own ink; keyboard focus keeps its ring.
         DrawFocusRing(g, path);
 
-        using GraphicsPath gear = EffectPainter.GearPath(
-            new PointF(Width / 2f, Height / 2f), Math.Min(Width, Height) * 0.32f);
-        using var ink = new SolidBrush(Hovered && !Pressed ? Theme.Text : Theme.TextMuted);
+        var centre = new PointF(Width / 2f, Height / 2f);
+        using GraphicsPath gear = EffectPainter.GearPath(centre, Math.Min(Width, Height) * 0.32f);
+        if (_turn.Moving)
+        {
+            using var turned = new Matrix();
+            turned.RotateAt(90 * _turn.Value, centre);
+            gear.Transform(turned);
+        }
+
+        using var ink = new SolidBrush(Pressed ? Theme.TextMuted : Theme.Blend(Theme.TextMuted, Theme.Text, HoverAmount));
         g.FillPath(ink, gear);
     }
 }
@@ -1087,6 +1278,20 @@ internal sealed class ToggleSwitch : FlatControl
 
         // Otherwise the second of two quick clicks arrives as a double click and is lost.
         SetStyle(ControlStyles.StandardDoubleClick, false);
+        _knob = new Glide(this, "knob", Invalidate);
+    }
+
+    /// <summary>Where the knob is: 0 off, 1 on.</summary>
+    private readonly Glide _knob;
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            _knob.Dispose();
+        }
+
+        base.Dispose(disposing);
     }
 
     public event EventHandler? CheckedChanged;
@@ -1103,6 +1308,7 @@ internal sealed class ToggleSwitch : FlatControl
             }
 
             _checked = value;
+            _knob.To(value ? 1 : 0, Motion.Move);
             Invalidate();
         }
     }
@@ -1123,6 +1329,7 @@ internal sealed class ToggleSwitch : FlatControl
     protected override void Press(EventArgs e)
     {
         _checked = !_checked;
+        _knob.To(_checked ? 1 : 0, Motion.Move);
         Invalidate();
         AccessibilityNotifyClients(AccessibleEvents.StateChange, -1);
         CheckedChanged?.Invoke(this, EventArgs.Empty);
@@ -1138,8 +1345,9 @@ internal sealed class ToggleSwitch : FlatControl
         var bounds = new RectangleF(0.5f, 0.5f, Width - 1f, Height - 1f);
         using GraphicsPath path = Theme.RoundedRectangle(bounds, Height / 2f);
 
-        Color track = _checked ? Theme.Accent : Theme.Neutral;
-        using (var brush = new SolidBrush(Hovered ? Theme.Blend(track, Theme.Knob, 0.12) : track))
+        float at = _knob.Value;
+        Color track = Theme.Blend(Theme.Neutral, Theme.Accent, at);
+        using (var brush = new SolidBrush(Theme.Blend(track, Theme.Knob, 0.12 * HoverAmount)))
         {
             g.FillPath(brush, path);
         }
@@ -1148,9 +1356,13 @@ internal sealed class ToggleSwitch : FlatControl
 
         float inset = this.Scaled(3);
         float knob = Height - (inset * 2);
-        float x = _checked ? Width - knob - inset : inset;
         using var knobBrush = new SolidBrush(Theme.Knob);
-        g.FillEllipse(knobBrush, x, inset, knob, knob);
+
+        // The knob stretches while it travels and is round again where it stops.
+        float length = _knob.Moving ? knob * (1 + (0.35f * MathF.Sin(MathF.PI * at))) : knob;
+        float x = inset + (at * (Width - length - (inset * 2)));
+        using GraphicsPath knobPath = Theme.RoundedRectangle(new RectangleF(x, inset, length, knob), knob / 2f);
+        g.FillPath(knobBrush, knobPath);
     }
 }
 
@@ -1218,6 +1430,7 @@ internal sealed class ColourPickerPopup : PopupForm
         };
         _hex.Committed += (_, _) => ApplyHex();
         Controls.Add(_hex);
+        _shake = new Glide(this, "refusal", PlaceHex, 1);
 
         Reflow();
         RebuildSvBitmap();
@@ -1225,15 +1438,25 @@ internal sealed class ColourPickerPopup : PopupForm
 
     /// <summary>Sizes the window and places the hex field: both scale with the display, unlike
     /// <see cref="SvRect"/>/<see cref="HueRect"/>'s painted geometry only.</summary>
+    private readonly Glide? _shake;
+
+    /// <summary>Beside the swatch, two pixels above it, so the taller field ends up centred on it.
+    /// While the field refuses a colour code it swings to the sides, less and less.</summary>
+    private void PlaceHex()
+    {
+        double part = _shake is { Moving: true } ? _shake.Value : 1;
+        int swing = (int)Math.Round(this.Scaled(5) * Math.Sin(part * Math.PI * 4) * (1 - part));
+        _hex.Location = new Point(this.Scaled(Pad + SwatchSize + 10) + swing,
+            this.Scaled(Pad + SvSize + Gap + HueHeight + Gap - 2));
+    }
+
     private void Reflow()
     {
         ClientSize = new Size(
             this.Scaled(Pad + SvSize + Pad),
             this.Scaled(Pad + SvSize + Gap + HueHeight + Gap + SwatchSize + Pad));
 
-        // Two pixels above the swatch beside it, so the taller field ends up centred on it.
-        _hex.Location = new Point(
-            this.Scaled(Pad + SwatchSize + 10), this.Scaled(Pad + SvSize + Gap + HueHeight + Gap - 2));
+        PlaceHex();
         _hex.Width = this.Scaled(SvSize - SwatchSize - 10);
 
         KeepOnScreen();
@@ -1402,6 +1625,8 @@ internal sealed class ColourPickerPopup : PopupForm
         else
         {
             _hex.Text = Hex(Current);
+            _shake?.Set(0);
+            _shake?.To(1, Motion.Refuse);
         }
     }
 
@@ -1489,6 +1714,7 @@ internal sealed class ColourPickerPopup : PopupForm
         if (disposing)
         {
             _svBitmap?.Dispose();
+            _shake?.Dispose();
         }
 
         base.Dispose(disposing);
@@ -1641,7 +1867,7 @@ internal sealed class PillButton : FlatControl
         var bounds = new Rectangle(0, 0, Width, Height);
         using GraphicsPath path = Theme.RoundedRectangle(bounds, Radius);
 
-        Color fill = !Enabled ? Theme.NeutralSoft : Hovered ? Theme.Blend(Fill, Theme.Contrast ? Theme.Background : Color.White, 0.12) : Fill;
+        Color fill = !Enabled ? Theme.NeutralSoft : Theme.Blend(Fill, Theme.Contrast ? Theme.Background : Color.White, 0.12 * HoverAmount);
         using (var brush = new SolidBrush(Pressed ? Theme.Scale(fill, 0.92) : fill))
         {
             g.FillPath(brush, path);
@@ -2018,7 +2244,7 @@ internal sealed class Slider : FlatControl
             g.FillEllipse(brush, knob);
         }
 
-        using (var outline = new Pen(Hovered || _dragging ? Theme.Accent : Theme.Border, this.ScaledF(1.4f)))
+        using (var outline = new Pen(_dragging ? Theme.Accent : Theme.Blend(Theme.Border, Theme.Accent, HoverAmount), this.ScaledF(1.4f)))
         {
             g.DrawEllipse(outline, knob);
         }
@@ -2053,15 +2279,16 @@ internal sealed class DeleteButton : FlatControl
         var bounds = new RectangleF(0.5f, 0.5f, Width - 1f, Height - 1f);
         using GraphicsPath path = Theme.RoundedRectangle(bounds, Radius);
 
-        if (Hovered)
+        if (HoverAmount > 0)
         {
-            using var brush = new SolidBrush(Theme.NeutralSoft);
+            Color fill = Theme.Blend(BackColor, Theme.NeutralSoft, HoverAmount);
+            using var brush = new SolidBrush(Pressed ? Theme.Scale(fill, 0.92) : fill);
             g.FillPath(brush, path);
         }
 
         DrawFocusRing(g, path);
 
-        using var pen = new Pen(Hovered ? Theme.Text : Theme.TextMuted, this.ScaledF(1.5f))
+        using var pen = new Pen(Theme.Blend(Theme.TextMuted, Theme.Text, HoverAmount), this.ScaledF(1.5f))
             { StartCap = LineCap.Round, EndCap = LineCap.Round };
         float m = Width * 0.28f;
         g.DrawLine(pen, m, m, Width - m, Height - m);
@@ -2098,15 +2325,16 @@ internal sealed class TransferButton : FlatControl
         var bounds = new RectangleF(0.5f, 0.5f, Width - 1f, Height - 1f);
         using GraphicsPath path = Theme.RoundedRectangle(bounds, Radius);
 
-        if (Hovered)
+        if (HoverAmount > 0)
         {
-            using var brush = new SolidBrush(Theme.NeutralSoft);
+            Color fill = Theme.Blend(BackColor, Theme.NeutralSoft, HoverAmount);
+            using var brush = new SolidBrush(Pressed ? Theme.Scale(fill, 0.92) : fill);
             g.FillPath(brush, path);
         }
 
         DrawFocusRing(g, path);
 
-        using var pen = new Pen(Hovered ? Theme.Text : Theme.TextMuted, this.ScaledF(1.5f))
+        using var pen = new Pen(Theme.Blend(Theme.TextMuted, Theme.Text, HoverAmount), this.ScaledF(1.5f))
             { StartCap = LineCap.Round, EndCap = LineCap.Round };
 
         float cx = Width / 2f;
