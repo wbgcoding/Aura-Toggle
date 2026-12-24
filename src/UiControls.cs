@@ -74,6 +74,9 @@ internal sealed class EffectButton : FlatControl
     {
         Radius = 16;
         AccessibleRole = AccessibleRole.CheckButton;
+
+        // Otherwise the second of two quick clicks arrives as a double click and is lost.
+        SetStyle(ControlStyles.StandardDoubleClick, false);
         _frames = new FrameClock(this, Invalidate);
     }
 
@@ -1436,14 +1439,33 @@ internal sealed class ColourPickerPopup : PopupForm
 
     protected override void OnMouseUp(MouseEventArgs e)
     {
-        if (_draggingSv || _draggingHue)
+        EndDrag();
+        base.OnMouseUp(e);
+    }
+
+    /// <summary>A drag also ends when the window loses the mouse without a button release;
+    /// otherwise a later hover would keep changing the colour.</summary>
+    protected override void OnMouseCaptureChanged(EventArgs e)
+    {
+        EndDrag();
+        base.OnMouseCaptureChanged(e);
+    }
+
+    private void EndDrag()
+    {
+        if (!_draggingSv && !_draggingHue)
         {
-            _draggingSv = false;
-            _draggingHue = false;
-            ColourChanged?.Invoke(this, Current);
+            return;
         }
 
-        base.OnMouseUp(e);
+        _draggingSv = false;
+        _draggingHue = false;
+
+        // Escape in the middle of a drag closes the picker, which cancels the colour.
+        if (!_closing)
+        {
+            ColourChanged?.Invoke(this, Current);
+        }
     }
 
     private void UpdateFromSv(Point at)

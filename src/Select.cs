@@ -1059,6 +1059,12 @@ internal sealed class SelectPopup : PopupForm
     {
         base.OnMouseClick(e);
 
+        // WinForms raises this for every mouse button; only the left one picks a row.
+        if (e.Button != MouseButtons.Left)
+        {
+            return;
+        }
+
         int index = IndexAt(e.Location);
         if (index < 0 || _items[index].IsHint)
         {

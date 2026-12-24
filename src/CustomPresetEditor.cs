@@ -831,7 +831,7 @@ internal sealed class CustomPresetEditor : PopupForm
             }
 
             File.Move(temp, dialog.FileName, overwrite: true);
-            _transferHint.Visible = false;
+            HideTransferHint();
         }
         catch (Exception ex) when (AuraFiles.IsExpected(ex))
         {
@@ -911,9 +911,8 @@ internal sealed class CustomPresetEditor : PopupForm
             _name.Text = importedName;
         }
 
-        _transferHint.Visible = false;
         UpdateSaveState();
-        FitToContent();
+        HideTransferHint();
         RaisePreview();
     }
 
@@ -1008,6 +1007,15 @@ internal sealed class CustomPresetEditor : PopupForm
         _hintText = text;
         _transferHint.Text = text();
         _transferHint.Visible = true;
+        FitToContent();
+    }
+
+    /// <summary>Takes the message away together with the room it needed.</summary>
+    private void HideTransferHint()
+    {
+        _hintText = null;
+        _transferHint.Visible = false;
+        _transferHint.Text = string.Empty;
         FitToContent();
     }
 

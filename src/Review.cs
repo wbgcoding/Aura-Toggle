@@ -329,7 +329,7 @@ internal static partial class Program
     /// main window's top row (the widest that row ever gets, and so the case that overflows
     /// first) and enough to give the preset editor more than one block of rows.
     /// </summary>
-    private static List<AuraDeviceSummary> ReviewControllers() => new()
+    internal static List<AuraDeviceSummary> ReviewControllers() => new()
     {
         new("review-1", "Aura Controller 1", new List<AuraChannel>
         {
