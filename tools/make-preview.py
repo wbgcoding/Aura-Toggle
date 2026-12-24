@@ -5,7 +5,7 @@ Reads .github/images/preview-dark.png and .github/images/preview-light.png (writ
 writes .github/images/preview-dark.webp and .github/images/preview-light.webp: the same window, animated, with its
 rounding and label kept exactly as the capture drew them.
 
-The animation is the screenshot's own pixels, shifted. EffectPainter (src/Ui.cs) paints the
+The animation is the screenshot's own pixels, shifted. EffectPainter (src/EffectPainter.cs) paints the
 spectrum as one horizontal cycle across the button and animates it by translating that cycle, so
 the captured button's left and right edge carry the same colour and rolling it sideways reproduces
 the app's own sweep exactly - same stops, same brightness, same wash. Nothing here re-invents the
