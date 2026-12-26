@@ -103,9 +103,6 @@ internal sealed class Unroll : NativeWindow, IDisposable
         _companionAt = clockOwner.Location;
         _arriving = opening ? popup : null;
         _picture = picture;
-        _fill = new TextureBrush(picture, WrapMode.Clamp);
-        _fill.TranslateTransform(_margin, _margin);
-        _frames = new FrameClock(clockOwner, Step);
 
         CreateHandle(new CreateParams
         {
@@ -118,6 +115,11 @@ internal sealed class Unroll : NativeWindow, IDisposable
             // WS_EX_LAYERED | TRANSPARENT | TOOLWINDOW | NOACTIVATE
             ExStyle = 0x00080000 | 0x00000020 | 0x00000080 | 0x08000000 | TopMostOf(above),
         });
+
+        // After the window, so nothing is left to free when it cannot be had.
+        _fill = new TextureBrush(picture, WrapMode.Clamp);
+        _fill.TranslateTransform(_margin, _margin);
+        _frames = new FrameClock(clockOwner, Step);
     }
 
     /// <summary>

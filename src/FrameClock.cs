@@ -126,8 +126,10 @@ internal sealed class FrameClock : IDisposable
         {
             lock (_gate)
             {
-                if (!_running)
+                // With the owner gone no tick arrives any more that could switch the clock off.
+                if (!_running || _owner.IsDisposed)
                 {
+                    _running = false;
                     _thread = null;
                     return;
                 }
