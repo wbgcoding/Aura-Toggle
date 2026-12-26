@@ -125,7 +125,20 @@ internal sealed class ColourStrip : FlatControl
     public event EventHandler? ColourPicked;
 
     [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
-    public Color Colour { get; set; } = Color.White;
+    public Color Colour
+    {
+        get => _colour;
+        set
+        {
+            if (_colour != value)
+            {
+                _colour = value;
+                Invalidate();
+            }
+        }
+    }
+
+    private Color _colour = Color.White;
 
     private Rectangle ChipAt(int index) => new(Inset + (index * (Chip + Gap)), Inset, Chip, Chip);
 

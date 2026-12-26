@@ -266,6 +266,7 @@ internal sealed class ToggleSwitch : FlatControl
             _checked = value;
             _knob.To(value ? 1 : 0, Motion.Move);
             Invalidate();
+            AccessibilityNotifyClients(AccessibleEvents.StateChange, -1);
         }
     }
 
@@ -284,10 +285,7 @@ internal sealed class ToggleSwitch : FlatControl
 
     protected override void Press(EventArgs e)
     {
-        _checked = !_checked;
-        _knob.To(_checked ? 1 : 0, Motion.Move);
-        Invalidate();
-        AccessibilityNotifyClients(AccessibleEvents.StateChange, -1);
+        Checked = !Checked;
         CheckedChanged?.Invoke(this, EventArgs.Empty);
         base.Press(e);
     }

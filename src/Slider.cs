@@ -204,6 +204,12 @@ internal sealed class Slider : FlatControl
             Debounce();
         }
 
+        // Otherwise Windows hands the turn on to a scrolling panel around the slider as well.
+        if (e is HandledMouseEventArgs handled)
+        {
+            handled.Handled = true;
+        }
+
         base.OnMouseWheel(e);
     }
 
