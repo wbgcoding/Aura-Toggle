@@ -1355,13 +1355,20 @@ internal sealed partial class ToggleForm : Form
         // the controller keeps running something else. The custom presets are gone, so the name
         // of the running one goes with them: the effect itself carries on.
         // The write goes to a worker: the hardware lock can be held for seconds by a burst.
+        AuraState before = _state;
         _state = _state with { CustomPreset = "" };
         AuraState toSave = _state;
         _stateWrite = Task.Run(() =>
         {
             using IDisposable hardware = AuraFiles.HardwareLock();
             using IDisposable guard = AuraFiles.Lock();
-            toSave.Save();
+
+            // The reset deleted the file, so one that is there with something else in it comes
+            // from a switch made since and is newer than what the window knew at the reset.
+            if (!System.IO.File.Exists(AuraFiles.PathTo(AuraState.FileName)) || AuraState.Load() == before)
+            {
+                toSave.Save();
+            }
         });
 
         _toggle.Animate = _settings.Animate;
