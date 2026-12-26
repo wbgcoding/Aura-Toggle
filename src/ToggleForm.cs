@@ -55,7 +55,10 @@ internal sealed partial class ToggleForm : Form
     /// grow with the content it was supposed to frame.
     /// </summary>
     private const int PadX = 16;
-    private const int PadY = 14;
+
+    /// <summary>Less than below: the title bar brings room of its own.</summary>
+    private const int PadTop = 8;
+    private const int PadBottom = 14;
     private const int GearSize = 30;
     private const int RowGap = 8;
     private const int GearDrop = 2;
@@ -1413,9 +1416,6 @@ internal sealed partial class ToggleForm : Form
             usesColour = preset.UsesColour;
         }
 
-        _paintedMode = painted;
-        _paintedColour = paintedColour;
-
         // An effect with a brightness of its own is on at full light from its first picture. Faded
         // over from a dimmed colour it would start out as dark as that was.
         bool wasDimmed = _toggle.Showing.Colour.ToArgb() != _paintedColour.ToArgb();
@@ -1424,6 +1424,9 @@ internal sealed partial class ToggleForm : Form
         {
             paintedBrightness = AuraState.MaxBrightness;
         }
+
+        _paintedMode = painted;
+        _paintedColour = paintedColour;
 
         (byte red, byte green, byte blue) =
             AuraState.Dim(paintedColour.R, paintedColour.G, paintedColour.B, paintedBrightness);

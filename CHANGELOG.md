@@ -17,6 +17,7 @@ All notable changes to this project are documented here. The format follows
 - Switching on lets the light spread across the big button from the middle, switching off draws it back
 - The colour chips and the brightness slider are uncovered and covered again by the lower edge of the window, which glides
 - The gear turns a quarter turn while the settings are open
+- Less empty space between the title bar and the lists below it
 - The effects on the big button run at the refresh rate of the screen up to 120 Hz and take about an eighth of the processor time
 
 ### Fixed

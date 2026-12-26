@@ -664,7 +664,7 @@ internal sealed partial class ToggleForm
     /// </summary>
     private void ApplyScaledMetrics()
     {
-        Padding = new Padding(this.Scaled(PadX), this.Scaled(PadY), this.Scaled(PadX), this.Scaled(PadY));
+        Padding = new Padding(this.Scaled(PadX), this.Scaled(PadTop), this.Scaled(PadX), this.Scaled(PadBottom));
 
         int gap = this.Scaled(RowGap);
         _effects.Margin = new Padding(0, 0, gap, 0);
