@@ -405,6 +405,23 @@ public sealed class ProgramSwitchTests : DataFolderTest
     }
 
     [Fact]
+    public void ApplyMixLeavesTheOtherChannelsRecordsWhenTheOnlyControllerFails()
+    {
+        using FakeController a = FakeController.Addressable("a", refuseWrites: true);
+        List<AuraDevice> open = Open(a);
+        string key = open[0].Key;
+        int[] channels = open[0].Channels.Select(c => c.Index).ToArray();
+        AuraChannelStates.Remember(channels.Select(c => (key, c)),
+            new ChannelLighting(Static, 7, 8, 9, On: true), new[] { key });
+        Dictionary<string, ChannelLighting> before = AuraChannelStates.All();
+
+        Cli.Capture(() => Assert.ThrowsAny<IOException>(() =>
+            ApplyMix(open, key, channels[0], Board(), new ChannelLighting(5, 0, 0, 0, On: true))));
+
+        Assert.Equal(before, AuraChannelStates.All());
+    }
+
+    [Fact]
     public void ApplyMixReturnsWhatWasNamedWhenOnlyOneControllerFailed()
     {
         using FakeController good = A();

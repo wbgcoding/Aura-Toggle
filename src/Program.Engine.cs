@@ -286,6 +286,7 @@ internal static partial class Program
         // single channel.
         Dictionary<string, ChannelLighting> remembered = AuraChannelStates.All();
         var named = new List<(string, int)>();
+        var unified = new List<(string, int, ChannelLighting)>();
         IOException? failure = null;
         bool delivered = false;
 
@@ -296,7 +297,7 @@ internal static partial class Program
                 keepPower);
             List<ChannelLook> looks = mix.Looks;
             var deviceNamed = mix.Named.Select(index => (device.Key, index)).ToList();
-            var unified = mix.Records.Select(r => (device.Key, r.Channel, r.Look)).ToList();
+            unified.AddRange(mix.Records.Select(r => (device.Key, r.Channel, r.Look)));
 
             try
             {
@@ -317,20 +318,21 @@ internal static partial class Program
                 failure = ex;
                 named.AddRange(deviceNamed);
             }
-
-            if (unified.Count > 0)
-            {
-                AuraChannelStates.Remember(unified, Attached(devices));
-            }
         }
 
         // Whether anything actually got through, which is not the same question as whether any
-        // channel was named: the recording above happens either way, so counting names would call
+        // channel was named: the naming above happens either way, so counting names would call
         // a controller that failed on every single report a success and quietly save the state the
         // user asked for over the one the board is really in.
         if (failure != null && !delivered)
         {
             throw failure;
+        }
+
+        // Only now: a switch reported as failed must not replace what the channels had.
+        if (unified.Count > 0)
+        {
+            AuraChannelStates.Remember(unified, Attached(devices));
         }
 
         return named;
