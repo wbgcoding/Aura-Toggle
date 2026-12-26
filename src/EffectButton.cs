@@ -150,11 +150,21 @@ internal sealed class EffectButton : FlatControl
     /// </summary>
     internal (byte Mode, Color Colour) Showing => (_mode, _colour);
 
-    public void Show(bool on, byte mode, Color colour)
+#if REVIEW
+    /// <summary>Surface tool only: the row of pixels behind every picture the button paints.</summary>
+    internal static Action<int[]>? PaintedForReview { get; set; }
+#endif
+
+    /// <param name="fade">Whether another effect fades over from the one before.</param>
+    public void Show(bool on, byte mode, Color colour, bool fade = true)
     {
         bool changed = _on != on;
         bool moves = _painted && Visible && Enabled && Width > 0 && Height > 0 && Motion.Allowed;
-        if (on && _on && _mode != mode && moves)
+        if (on && _on && _mode != mode && !fade)
+        {
+            _fade.Set(1);
+        }
+        else if (on && _on && _mode != mode && moves)
         {
             _rowBefore = LitRow().ToArray();
             _fade.Set(0);
@@ -346,7 +356,11 @@ internal sealed class EffectButton : FlatControl
         float light = Enabled ? _light.Value : 0;
         if (light > 0)
         {
-            _surface.Paint(g, path, bounds, WashedRow(), light, fill);
+            Span<int> row = WashedRow();
+#if REVIEW
+            PaintedForReview?.Invoke(row.ToArray());
+#endif
+            _surface.Paint(g, path, bounds, row, light, fill);
         }
         else
         {

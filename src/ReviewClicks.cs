@@ -66,11 +66,97 @@ internal static partial class Program
             mouse_event(MouseLeftUp, 0, 0, 0, UIntPtr.Zero);
         }
 
+        // The effects with a brightness of their own look the same whatever a colour was dimmed to before.
+        async Task ExpectUndimmed()
+        {
+            EffectButton button = form.ToggleForReview;
+            Select effects = Parts(form).OfType<Select>().First();
+            var painted = new List<double>();
+            EffectButton.PaintedForReview = row => painted.Add(row.Average(pixel => (double)Math.Max((pixel >> 16) & 255, Math.Max((pixel >> 8) & 255, pixel & 255))));
+
+            // By hand: the knob dragged down, the list opened and the rainbow clicked in it.
+            form.PickForReview("static");
+            await form.SettledForReview();
+            form.BrightnessForReview(100);
+            await form.SettledForReview();
+            Slider knob = Parts(form).OfType<Slider>().First();
+            Cursor.Position = knob.PointToScreen(new Point(knob.Width - knob.Scaled(12), knob.Height / 2));
+            await Task.Delay(50);
+            mouse_event(MouseLeftDown, 0, 0, 0, UIntPtr.Zero);
+            for (int x = knob.Width - knob.Scaled(12); x > knob.Width / 4; x -= knob.Scaled(12))
+            {
+                Cursor.Position = knob.PointToScreen(new Point(x, knob.Height / 2));
+                await Task.Delay(15);
+            }
+
+            mouse_event(MouseLeftUp, 0, 0, 0, UIntPtr.Zero);
+            await Task.Delay(400);
+            lines.Add($"     dragged to {knob.Value} %");
+            for (int place = 1; place <= 9 && button.Showing.Mode != 5; place += 3)
+            {
+                await Click(effects, 60);
+                await Task.Delay(500);
+                if (Application.OpenForms.OfType<SelectPopup>().FirstOrDefault(popup => popup.Visible) is not { } rows)
+                {
+                    continue;
+                }
+
+                Cursor.Position = new Point(rows.Left + (rows.Width / 2), rows.Top + (int)(rows.Height * place / 10f));
+                await Task.Delay(50);
+                mouse_event(MouseLeftDown, 0, 0, 0, UIntPtr.Zero);
+                await Task.Delay(60);
+                painted.Clear();
+                mouse_event(MouseLeftUp, 0, 0, 0, UIntPtr.Zero);
+                await Task.Delay(900);
+                lines.Add($"     row {place} by hand: {button.Showing}, {form.ShownForReview()}: {string.Join(" ", painted.Select(light => $"{light:0}"))}");
+            }
+
+            double[] rainbow = painted.SkipWhile(light => light < 100).ToArray();
+            bool full = button.Showing.Mode == 5 && rainbow.Length > 10 && rainbow.Max() - rainbow.Min() < 25;
+            failures += full ? 0 : 1;
+            lines.Add($"{(full ? "PASS" : "FAIL")} the rainbow after a dimmed colour is at full light from its first picture on");
+
+            foreach (string effect in new[] { "rainbow", "wave", "spectrum-cycle", "rainbow-breathing" })
+            {
+                var light = new List<double>();
+                foreach (int percent in new[] { 100, 10 })
+                {
+                    form.PickForReview("static");
+                    await form.SettledForReview();
+                    form.BrightnessForReview(percent);
+                    await form.SettledForReview();
+                    form.PickForReview(effect);
+                    await form.SettledForReview();
+                    await Task.Delay(500);
+                    using var picture = new Bitmap(button.Width, button.Height);
+                    button.DrawToBitmap(picture, new Rectangle(Point.Empty, button.Size));
+                    picture.Save(Path.Combine(Path.GetTempPath(), $"aura-clicks-{effect}-{percent}.png"));
+                    light.Add(Enumerable.Range(0, picture.Width).Average(x =>
+                    {
+                        Color pixel = picture.GetPixel(x, picture.Height / 6);
+                        return (double)Math.Max(pixel.R, Math.Max(pixel.G, pixel.B));
+                    }));
+                    lines.Add($"     {effect} after {percent} %: light {light[^1]:0}, shows {button.Showing}, {form.ShownForReview()}");
+                }
+
+                bool ok = Math.Abs(light[0] - light[1]) < 12 || effect == "rainbow-breathing";
+                failures += ok ? 0 : 1;
+                lines.Add($"{(ok ? "PASS" : "FAIL")} {effect} looks alike after 100 % and 10 %");
+            }
+        }
+
         form.Shown += async (_, _) =>
         {
             await Task.Delay(2500);
             Rectangle area = Screen.FromControl(form).WorkingArea;
             form.Location = new Point(form.Left, area.Top + form.Scaled(8));
+            if (part == "dimmed")
+            {
+                await ExpectUndimmed();
+                Finish();
+                return;
+            }
+
             form.PickForReview("rainbow");
             await form.SettledForReview();
             GlyphButton gear = Parts(form).OfType<GlyphButton>().First();

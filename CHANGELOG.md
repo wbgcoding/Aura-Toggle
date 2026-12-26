@@ -45,6 +45,7 @@ All notable changes to this project are documented here. The format follows
 - The tray icon and the hotkey stay when another program calls a Windows shutdown off
 - An effect picked right after a colour is no longer undone by that colour while it is still being sent
 - The colour chips and the brightness slider change with the picked effect at once instead of after the controller has it
+- The big button shows effects with a fixed brightness at full light from the start, also after a dimmed colour
 
 ## [1.7.3] - 2026-11-25
 

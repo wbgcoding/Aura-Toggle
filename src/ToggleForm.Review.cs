@@ -72,6 +72,13 @@ internal sealed partial class ToggleForm
         OnBrightnessCommitted(this, EventArgs.Empty);
     }
 
+    /// <summary>The slider put on a value and let go of.</summary>
+    internal void BrightnessForReview(int percent)
+    {
+        _brightness.Value = percent;
+        OnBrightnessCommitted(this, EventArgs.Empty);
+    }
+
     /// <summary>Points the selector at the first single channel, or back at all of them.</summary>
     internal void SelectChannelForReview(bool single)
     {

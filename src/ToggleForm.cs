@@ -1416,6 +1416,15 @@ internal sealed partial class ToggleForm : Form
         _paintedMode = painted;
         _paintedColour = paintedColour;
 
+        // An effect with a brightness of its own is on at full light from its first picture. Faded
+        // over from a dimmed colour it would start out as dark as that was.
+        bool wasDimmed = _toggle.Showing.Colour.ToArgb() != _paintedColour.ToArgb();
+        bool fade = !(wasDimmed && AuraPresets.IsFirmwareMode(painted));
+        if (AuraPresets.IsFirmwareMode(painted))
+        {
+            paintedBrightness = AuraState.MaxBrightness;
+        }
+
         (byte red, byte green, byte blue) =
             AuraState.Dim(paintedColour.R, paintedColour.G, paintedColour.B, paintedBrightness);
 
@@ -1427,7 +1436,7 @@ internal sealed partial class ToggleForm : Form
         // The button previews what the lighting actually looks like, brightness included; the
         // chips and the list icons keep showing the pure colour, because that is the choice.
         // Before the new word is set: the old one is still needed for rolling out.
-        _toggle.Show(on, painted, Color.FromArgb(red, green, blue));
+        _toggle.Show(on, painted, Color.FromArgb(red, green, blue), fade);
         _toggle.Text = on ? Strings.ButtonStateOn : Strings.ButtonStateOff;
 
         _effects.Colour = colour;
