@@ -9,7 +9,7 @@
 ; it checks for it and offers to fetch it from Microsoft, once, on the machines that lack it.
 
 #ifndef AppVersion
-  #define AppVersion "1.7.3"
+  #define AppVersion "1.8.0"
 #endif
 
 #define AppName "Aura Toggle"
@@ -272,9 +272,9 @@ Filename: "{app}\{#AppExe}"; Description: "{cm:LaunchProgram,{#AppName}}"; \
     Flags: nowait postinstall skipifsilent runasoriginaluser
 ; Same reasoning as above, aimed at the [Registry] entry's blind spot: reg.exe run as the
 ; original user writes the value into the profile that will actually start the app.
-Filename: "reg.exe"; Parameters: "add ""HKCU\Software\Microsoft\Windows\CurrentVersion\Run"" /v AuraToggle /d ""\""{app}\{#AppExe}\"" -autostart"" /f"; \
+Filename: "{sys}\reg.exe"; Parameters: "add ""HKCU\Software\Microsoft\Windows\CurrentVersion\Run"" /v AuraToggle /d ""\""{app}\{#AppExe}\"" -autostart"" /f"; \
     Flags: runasoriginaluser runhidden; Tasks: autostart
-Filename: "reg.exe"; Parameters: "delete ""HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run"" /v AuraToggle /f"; \
+Filename: "{sys}\reg.exe"; Parameters: "delete ""HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run"" /v AuraToggle /f"; \
     Flags: runasoriginaluser runhidden; Tasks: autostart
 
 [UninstallDelete]
@@ -394,13 +394,20 @@ begin
   end;
 end;
 
-{ The two places the exe itself looks: Program Files, where the official installer puts the
-  runtime, and a custom DOTNET_ROOT. A runtime under the user's own profile, where
-  `dotnet-install` puts it, does not count without DOTNET_ROOT: the exe never looks there and
-  would not start. }
+{ The places the exe itself looks: the install location the runtime's own setup registers
+  (always in the 32-bit registry view), Program Files, where that normally is, and a custom
+  DOTNET_ROOT. A runtime under the user's own profile, where `dotnet-install` puts it, does not
+  count without DOTNET_ROOT: the exe never looks there and would not start. }
 function DesktopRuntimeInstalled: Boolean;
+var
+  Registered: String;
 begin
+  if not RegQueryStringValue(HKLM32, 'SOFTWARE\dotnet\Setup\InstalledVersions\x64',
+    'InstallLocation', Registered) then
+    Registered := '';
+
   Result :=
+    HasDesktopRuntimeAt(RemoveBackslashUnlessRoot(Registered)) or
     HasDesktopRuntimeAt(ExpandConstant('{commonpf}\dotnet')) or
     HasDesktopRuntimeAt(GetEnv('DOTNET_ROOT'));
 end;
@@ -520,18 +527,13 @@ begin
 
   { Same blind spot the [Run] section works around: elevated as a different administrator, the
     write above lands in that account's hive rather than the one the app actually starts under.
-    Best-effort: ExecAsOriginalUser raises rather than just failing when this process was never
-    elevated to begin with - the common case for a per-user install - so caught here the same way
-    an ordinary failure would be, instead of crashing the rest of CurStepChanged over it. The
-    quotes inside the value are escaped for reg.exe, as in the [Run] section. }
+    Without a different account it writes the same value a second time. The quotes inside the
+    value are escaped for reg.exe, as in the [Run] section. }
   Escaped := Wanted;
   StringChangeEx(Escaped, '"', '\"', True);
-  try
-    ExecAsOriginalUser('reg.exe',
-      'add "HKCU\' + RunKey + '" /v AuraToggle /d "' + Escaped + '" /f',
-      '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
-  except
-  end;
+  ExecAsOriginalUser(ExpandConstant('{sys}\reg.exe'),
+    'add "HKCU\' + RunKey + '" /v AuraToggle /d "' + Escaped + '" /f',
+    '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
 end;
 
 { Points the autostart entry at the executable just installed. }
@@ -593,15 +595,22 @@ end;
   phase of an Inno uninstaller hands over to a copy of itself, so the process ending says
   nothing: done is when its key is gone and its own exe, the last thing it removes after its
   final step, is gone too. Every version of the uninstaller answers its "delete settings too?"
-  question with No when it runs silently. }
+  question with No when it runs silently. A per-user copy's key can be written by any program of
+  that user, so what it names never gets this setup's elevation. }
 function UninstallOther(Root: Integer; const Uninstaller: String): Boolean;
 var
   ResultCode: Integer;
   Waited: Integer;
+  Started: Boolean;
 begin
   Result := False;
-  if not ShellExec('', Uninstaller, '/SILENT /SUPPRESSMSGBOXES /NORESTART', '', SW_SHOW,
-    ewWaitUntilTerminated, ResultCode) then
+  if Root = HKCU then
+    Started := ShellExecAsOriginalUser('', Uninstaller, '/SILENT /SUPPRESSMSGBOXES /NORESTART',
+      '', SW_SHOW, ewWaitUntilTerminated, ResultCode)
+  else
+    Started := ShellExec('', Uninstaller, '/SILENT /SUPPRESSMSGBOXES /NORESTART',
+      '', SW_SHOW, ewWaitUntilTerminated, ResultCode);
+  if not Started then
     Exit;
 
   Waited := 0;
@@ -665,7 +674,7 @@ begin
           delete is waited for first; from 1.6.0 on it comes from uninsdeletevalue in their log
           and is done by then. }
         if (Foreign <> '') and StrToVersion(OtherVersion, Packed) and
-           (ComparePackedVersion(Packed, PackVersionComponents(1, 7, 4, 0)) < 0) then
+           (ComparePackedVersion(Packed, PackVersionComponents(1, 8, 0, 0)) < 0) then
         begin
           if ComparePackedVersion(Packed, PackVersionComponents(1, 6, 0, 0)) < 0 then
           begin
@@ -743,59 +752,37 @@ begin
     (Pos('..', path) = 0);
 end;
 
-{ The LocalAppData constant resolves for whichever account this process is running as - the real
-  interactive user when the uninstaller elevated as themselves, but a different administrator's
-  own profile when it did not (the same blind spot the Run-key deletion below already works
-  around). Reads the real value out of the original user's own environment instead of assuming it
-  matches this process's, the same way ExecAsOriginalUser reaches that user's registry hive: a
-  command run as them writes their LocalAppData environment variable to a temp file, which this
-  process then reads back. Falls back to the plain constant - this process's own, safely resolved
-  by Inno itself rather than read from a spoofable environment variable - whenever that round
-  trip fails, or its result does not look like a real profile path; not knowing the right folder
-  should not block the rest of the uninstall, and a value that fails the shape check is exactly
-  as unusable as one that failed to read at all. }
-function OriginalUserLocalAppData: String;
+{ The data folder of the user who used the app. The LocalAppData constant belongs to whichever
+  account this process runs as, which is a different administrator's when one had to elevate it.
+  The uninstaller cannot start anything as the original user (Inno refuses those calls there), so
+  the folder is looked up in the registry hives of the users signed in right now. Only when exactly
+  one of them has it, and never in place of a folder of this account: with two there is no telling
+  whose settings the question is about. Empty when there is nothing to delete. }
+function FindDataDir: String;
 var
-  TempFile: String;
-  Written: AnsiString;
-  ResultCode: Integer;
-  candidate: String;
-  Ran: Boolean;
+  Hives: TArrayOfString;
+  Local: String;
+  I: Integer;
 begin
-  Result := ExpandConstant('{localappdata}');
+  Result := ExpandConstant('{localappdata}\aura-toggle');
+  if DirExists(Result) then
+    Exit;
 
-  { Not in the setup's temp folder: that lies in the profile of the account this process runs
-    as, which the original user cannot write to when a different administrator elevated it.
-    Every user may create a file in ProgramData, and the name borrows the random part of the
-    temp folder's name plus the time, so another account cannot have it waiting. Whatever it
-    holds still has to pass the shape check below, and the data folder delete runs with the
-    original user's rights. }
-  TempFile := ExpandConstant('{commonappdata}\aura-toggle-') +
-    ExtractFileName(ExpandConstant('{tmp}')) + GetDateTimeString('hhnnsszzz', #0, #0) + '.txt';
-  DeleteFile(TempFile);
+  Result := '';
+  if not IsAdmin or not RegGetSubkeyNames(HKEY_USERS, '', Hives) then
+    Exit;
 
-  { ExecAsOriginalUser raises instead of returning False when this uninstaller was never
-    elevated to begin with - the common case for a per-user install - so caught the same way a
-    normal exec failure already falls through to the plain-constant fallback below. }
-  Ran := False;
-  try
-    { UTF-8, because the console's own code page would turn an accented profile name into a
-      folder that does not exist. The second cmd is needed: the first one keeps writing in the
-      code page it started with. }
-    Ran := ExecAsOriginalUser(ExpandConstant('{cmd}'),
-      '/c chcp 65001 >nul & "%ComSpec%" /c echo %LOCALAPPDATA%>"' + TempFile + '"',
-      '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
-  except
-  end;
-
-  if Ran and (ResultCode = 0) and LoadStringFromFile(TempFile, Written) then
-  begin
-    candidate := Trim(UTF8Decode(Written));
-    if LooksLikeLocalAppData(candidate) and DirExists(candidate) then
-      Result := candidate;
-  end;
-
-  DeleteFile(TempFile);
+  for I := 0 to GetArrayLength(Hives) - 1 do
+    if RegQueryStringValue(HKEY_USERS, Hives[I] + '\Volatile Environment', 'LOCALAPPDATA', Local) and
+       LooksLikeLocalAppData(Local) and DirExists(Local + '\aura-toggle') then
+    begin
+      if Result <> '' then
+      begin
+        Result := '';
+        Exit;
+      end;
+      Result := Local + '\aura-toggle';
+    end;
 end;
 
 { Plain file names, comma-joined, of every file (not subfolder) directly in DataDir - named
@@ -841,24 +828,11 @@ begin
   end;
 end;
 
-{ Deletes the user's data folder with the user's own rights, not the uninstaller's: when this
-  process is elevated it runs the delete as the original user, so it can only remove what that
-  user could remove anyway. ExecAsOriginalUser raises when the uninstaller was never elevated -
-  then it already runs as that user and removes the folder itself. A folder that is a link is
-  left alone. }
+{ Links inside the folder are removed, not followed; a folder that is a link itself is left alone. }
 procedure DeleteDataDir(const DataDir: String);
-var
-  ResultCode: Integer;
 begin
-  if IsReparsePoint(DataDir) then
-    Exit;
-
-  try
-    ExecAsOriginalUser(ExpandConstant('{cmd}'), '/c rd /s /q "' + DataDir + '"',
-      '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
-  except
+  if not IsReparsePoint(DataDir) then
     DelTree(DataDir, True, True, True);
-  end;
 end;
 
 { The uninstaller does not close a running copy, and a copy left in the tray writes its
@@ -919,13 +893,29 @@ begin
     RegWriteBinaryValue(HKEY_CURRENT_USER, ApprovedKey, 'AuraToggle', ForeignApproved);
 end;
 
+{ The Run entry is written by the install-time task or later from the gear, and a portable copy
+  elsewhere uses the same value name. It is cleared only while it starts this install - otherwise
+  an entry pointing at a deleted exe is left behind - and one that names a portable copy is left
+  alone. Its StartupApproved mark belongs to the same value name, so it goes and stays with it. }
+procedure RemoveAutoStart(Root: Integer; const Prefix: String);
+var
+  RunValue: String;
+begin
+  if RegQueryStringValue(Root, Prefix + RunKey, 'AuraToggle', RunValue) and
+     (Pos(Lowercase(ExpandConstant('{app}\')), Lowercase(RunValue)) > 0) then
+  begin
+    RegDeleteValue(Root, Prefix + RunKey, 'AuraToggle');
+    RegDeleteValue(Root, Prefix + ApprovedKey, 'AuraToggle');
+  end;
+end;
+
 { User data lives outside the install folder and is kept unless the user opts out. }
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 var
   DataDir: String;
   FileList: String;
-  ResultCode: Integer;
-  RunValue: String;
+  Hives: TArrayOfString;
+  I: Integer;
 begin
   if CurUninstallStep = usUninstall then
     NoteForeignAutoStart;
@@ -934,44 +924,16 @@ begin
   begin
     RestoreForeignAutoStart;
 
-    { The Run entry is written by the install-time task or later from the gear, and a portable
-      copy elsewhere uses the same value name. It is cleared here only while it starts this
-      install - otherwise an entry pointing at a deleted exe is left behind - and one that names
-      a portable copy is left alone. Its StartupApproved mark belongs to the same value name, so
-      it goes and stays with it. }
-    if RegQueryStringValue(HKEY_CURRENT_USER,
-      'Software\Microsoft\Windows\CurrentVersion\Run', 'AuraToggle', RunValue) and
-       (Pos(Lowercase(ExpandConstant('{app}\')), Lowercase(RunValue)) > 0) then
-    begin
-      RegDeleteValue(HKEY_CURRENT_USER,
-        'Software\Microsoft\Windows\CurrentVersion\Run', 'AuraToggle');
-      RegDeleteValue(HKEY_CURRENT_USER,
-        'Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run', 'AuraToggle');
-    end;
+    RemoveAutoStart(HKEY_CURRENT_USER, '');
 
-    { Same blind spot as the [Run] reg.exe entry at install time: if this uninstaller is
-      elevated as a *different* administrator account than the one that actually used the app,
-      the call above only sees that admin's own Run key, not the real user's. [UninstallRun] has
-      no runasoriginaluser flag (Run-only), so ExecAsOriginalUser is the documented way to still
-      reach the real interactive user's hive from [Code]. The check that the entry starts this
-      install runs over there too, inside the same command, since this process cannot read that
-      hive. Best-effort like the install-time call: raises instead of failing quietly when this
-      uninstaller was never elevated - the common, per-user case - which would otherwise abort
-      the rest of this procedure, skipping the app data prompt below over a call that was never
-      going to do anything anyway. }
-    try
-      ExecAsOriginalUser(ExpandConstant('{cmd}'),
-        '/c reg query "HKCU\Software\Microsoft\Windows\CurrentVersion\Run" /v AuraToggle' +
-        ' | findstr /i /c:"' + ExpandConstant('{app}\{#AppExe}') + '" >nul' +
-        ' && (reg delete "HKCU\Software\Microsoft\Windows\CurrentVersion\Run" /v AuraToggle /f' +
-        ' & reg delete "HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run"' +
-        ' /v AuraToggle /f >nul 2>nul)',
-        '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
-    except
-    end;
+    { Elevated as a different administrator, the hive above is not the one of the user who used
+      the app. Every other user signed in right now is reached through HKEY_USERS. }
+    if IsAdmin and RegGetSubkeyNames(HKEY_USERS, '', Hives) then
+      for I := 0 to GetArrayLength(Hives) - 1 do
+        RemoveAutoStart(HKEY_USERS, Hives[I] + '\');
 
-    DataDir := OriginalUserLocalAppData + '\aura-toggle';
-    if DirExists(DataDir) then
+    DataDir := FindDataDir;
+    if DataDir <> '' then
     begin
       FileList := ListDataFiles(DataDir);
       if SuppressibleMsgBox(FmtMessage(CustomMessage('RemoveSettings'), [FileList]),
