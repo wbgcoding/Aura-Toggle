@@ -170,14 +170,14 @@ public sealed class AuraChannelStatesTests : PersistenceTest
     [InlineData("{}")]
     public void LoadReadsAnOnFlagThatIsNotABooleanAsOn(string wrong)
     {
-        Assert.True(Assert.Single(Load("{\"d|0\":{\"on\":" + wrong + "}}")).Value.On);
+        Assert.True(Assert.Single(Load("{\"d|0\":{\"mode\":1,\"on\":" + wrong + "}}")).Value.On);
     }
 
     [Fact]
     public void LoadKeepsAnExplicitOff()
     {
-        Assert.False(Assert.Single(Load("""{"d|0":{"on":false}}""")).Value.On);
-        Assert.True(Assert.Single(Load("""{"d|0":{"on":true}}""")).Value.On);
+        Assert.False(Assert.Single(Load("""{"d|0":{"mode":1,"on":false}}""")).Value.On);
+        Assert.True(Assert.Single(Load("""{"d|0":{"mode":1,"on":true}}""")).Value.On);
     }
 
     [Theory]
