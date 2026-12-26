@@ -16,7 +16,7 @@ internal static partial class Program
     /// "flicker editor" does the same with the preset editor, whose rows come and go with the effect.
     /// "flicker brightness" moves the main window's slider while every switch takes 400 ms, as on a
     /// board with several channels. "flicker popups" opens and closes the effect list and the settings
-    /// panel in turn, for a recording of how they roll out and back in; "flicker still" does it with movement off, for comparison.
+    /// panel in turn, for a recording of how they roll out and back in; "flicker held" does it with every stage of the hand-over to the popup itself standing still for a moment; "flicker still" does it with movement off, for comparison.
     /// "flicker switch" turns the big button off and on with the rows under it sliding along.
     /// </summary>
     private static int ReviewFlicker(string what)
@@ -82,9 +82,10 @@ internal static partial class Program
                 return;
             }
 
-            if (what is "popups" or "still")
+            if (what is "popups" or "still" or "held")
             {
-                Motion.AllowedForReview = what == "popups";
+                Motion.AllowedForReview = what != "still";
+                OpeningMarks.HoldStages = what == "held" ? 200 : 0;
                 await Task.Delay(1500);
                 Motion.AllowedForReview = true;
                 for (int i = 0; i < 6; i++)
@@ -98,7 +99,7 @@ internal static partial class Program
                         form.OpenSettingsForReview();
                     }
 
-                    await Task.Delay(700);
+                    await Task.Delay(what == "held" ? 1700 : 700);
                     Application.OpenForms.OfType<PopupForm>().FirstOrDefault(popup => popup.Visible)?.Close();
                     await Task.Delay(700);
                 }

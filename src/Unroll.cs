@@ -31,7 +31,8 @@ internal sealed class Unroll : NativeWindow, IDisposable
     private readonly float _outlineWidth;
     private readonly Form? _companion;
     private readonly Point _companionAt;
-    private readonly Action? _finished;
+    private readonly PopupForm? _arriving;
+    private readonly bool _shadow = Motion.Shadows;
     private readonly FrameClock _frames;
     private Pace _pace;
 
@@ -79,7 +80,7 @@ internal sealed class Unroll : NativeWindow, IDisposable
         }
     }
 
-    private Unroll(PopupForm popup, Form clockOwner, IntPtr above, bool opening, float from, Bitmap picture, Action? finished)
+    private Unroll(PopupForm popup, Form clockOwner, IntPtr above, bool opening, float from, Bitmap picture)
     {
         _bounds = popup.Bounds;
         _fromBelow = popup.OpensUpwards;
@@ -100,7 +101,7 @@ internal sealed class Unroll : NativeWindow, IDisposable
         _line = new int[_size.Width];
         _companion = opening ? null : clockOwner;
         _companionAt = clockOwner.Location;
-        _finished = finished;
+        _arriving = opening ? popup : null;
         _picture = picture;
         _fill = new TextureBrush(picture, WrapMode.Clamp);
         _fill.TranslateTransform(_margin, _margin);
@@ -120,15 +121,15 @@ internal sealed class Unroll : NativeWindow, IDisposable
     }
 
     /// <summary>
-    /// Rolls a popup out that is on screen but not to be seen yet; <paramref name="finished"/> has
-    /// to show it. Null when no picture can be had, and the caller shows it straight away.
+    /// Rolls a popup out that is on screen but not to be seen yet, and shows it at the end
+    /// (<see cref="PopupForm.Appear"/>). Null when no picture can be had, and the caller shows it straight away.
     /// </summary>
-    public static Unroll? Open(PopupForm popup, Action finished)
+    public static Unroll? Open(PopupForm popup)
     {
         // Opened again while still rolling in: carries on from there.
         Unroll? before = Closing.Find(other => other._bounds == popup.Bounds);
         float from = before?.Value ?? 0;
-        Unroll? opening = Start(popup, popup, popup.Handle, opening: true, from, picture: null, finished);
+        Unroll? opening = Start(popup, popup, popup.Handle, opening: true, from, picture: null);
         before?.Dispose();
         return opening;
     }
@@ -141,14 +142,14 @@ internal sealed class Unroll : NativeWindow, IDisposable
     {
         float from = current?.Value ?? 1;
         Bitmap? picture = current?._picture is { } taken ? (Bitmap)taken.Clone() : null;
-        if (Start(popup, owner, owner.Handle, opening: false, from, picture, finished: null) is { } closing)
+        if (Start(popup, owner, owner.Handle, opening: false, from, picture) is { } closing)
         {
             Closing.Add(closing);
         }
     }
 
     private static Unroll? Start(PopupForm popup, Form clockOwner, IntPtr above, bool opening, float from,
-        Bitmap? picture, Action? finished)
+        Bitmap? picture)
     {
         Unroll? unroll = null;
         try
@@ -160,7 +161,7 @@ internal sealed class Unroll : NativeWindow, IDisposable
 #if REVIEW
             OpeningMarks.Mark("pictured");
 #endif
-            unroll = new Unroll(popup, clockOwner, above, opening, from, picture, finished);
+            unroll = new Unroll(popup, clockOwner, above, opening, from, picture);
             unroll.CreateSurface();
             unroll.Prepare();
             unroll.Render();
@@ -294,14 +295,40 @@ internal sealed class Unroll : NativeWindow, IDisposable
         // The window it rolls back into went away or somewhere else.
         bool alone = _companion is { } owner
             && (owner.IsDisposed || !owner.Visible || owner.WindowState == FormWindowState.Minimized || owner.Location != _companionAt);
-        if (alone || _pace.Done >= _duration)
+        if (alone || _pace.Done >= _duration + (_opening ? Motion.HandOver : 0))
         {
             Finish();
             return;
         }
 
-        Render();
+        if (_height != _bounds.Height || !_opening)
+        {
+            Render();
+        }
+
+        if (_arriving != null && _pace.Done >= _duration)
+        {
+            HandOver((float)(_pace.Done - _duration) / Motion.HandOver);
+        }
     }
+
+    /// <summary>
+    /// Lets the popup itself come up behind the finished picture and then takes the picture off it
+    /// little by little. Swapped in one go, whatever Windows draws differently (its shadow, the
+    /// corners) jumped, and the popup could reach the screen a frame late.
+    /// </summary>
+    private void HandOver(float part)
+    {
+        _arriving!.Appear(part * 2);
+        if (part > 0.5f)
+        {
+            _strength = (byte)((1 - part) * 2 * 255);
+            Present(0, _size.Height);
+        }
+    }
+
+    /// <summary>How strongly the picture shows, up to 255.</summary>
+    private byte _strength = 255;
 
     /// <summary>Shows the popup itself, then takes the picture away: the other way round there is a
     /// moment with neither.</summary>
@@ -315,13 +342,19 @@ internal sealed class Unroll : NativeWindow, IDisposable
 #if REVIEW
         SteppedForReview?.Invoke(this, _opening ? 1 : 0);
 #endif
-        _finished?.Invoke();
-        if (_opening)
+        if (_arriving != null)
         {
+            _arriving.Appear(1);
             _ = DwmFlush();
         }
 
         Dispose();
+#if REVIEW
+        if (_opening)
+        {
+            OpeningMarks.Mark("alone");
+        }
+#endif
     }
 
     private void Render()
@@ -433,7 +466,11 @@ internal sealed class Unroll : NativeWindow, IDisposable
         g.Clear(Color.Transparent);
         if (visible.Height >= 1)
         {
-            DrawShadow(g, visible);
+            if (_shadow)
+            {
+                DrawShadow(g, visible);
+            }
+
             using GraphicsPath shape = Outline(visible, _radius);
             g.FillPath(fill, shape);
             using GraphicsPath edge = Outline(RectangleF.Inflate(visible, -_outlineWidth / 2, -_outlineWidth / 2), _radius);
@@ -498,7 +535,7 @@ internal sealed class Unroll : NativeWindow, IDisposable
             _bounds.X - _margin, _bounds.Y - _margin,
             _size.Width, _size.Height,
             0, 0,
-            (0xFF << 16) | (1 << 24), // a BLENDFUNCTION: full strength, with the picture's own alpha
+            (_strength << 16) | (1 << 24), // a BLENDFUNCTION: this strong, with the picture's own alpha
             0, first, _size.Width, end,
         ];
         Marshal.Copy(values, 0, _shared, values.Length);

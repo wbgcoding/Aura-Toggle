@@ -61,7 +61,9 @@ internal abstract class PopupForm : Form
     private Unroll? _opening;
 
     /// <summary>Whether the window can be made see-through, which it is while its picture rolls out.
-    /// Settled as the window is created; with movement off it stays an ordinary one.</summary>
+    /// Settled as the window is created and kept while it is open: turned into an ordinary window
+    /// it loses everything painted in it, which showed as a flash. With movement off it is an
+    /// ordinary one from the start.</summary>
     private bool _seeThrough;
 
     private bool _shownBefore;
@@ -169,6 +171,7 @@ internal abstract class PopupForm : Form
             if (rollsOut)
             {
                 // Not quite clear: at zero, clicks would go through to the window below.
+                _whole = false;
                 SetOpacity(1);
             }
         }
@@ -221,7 +224,7 @@ internal abstract class PopupForm : Form
         if (Visible && !_leaving)
         {
             _rolledOut = true;
-            _opening = Unroll.Open(this, ShowWhole);
+            _opening = Unroll.Open(this);
             if (_opening != null)
             {
                 // Its controls would now paint one by one behind the picture, and hold it up doing so.
@@ -232,33 +235,38 @@ internal abstract class PopupForm : Form
 
         if (_opening == null)
         {
-            ShowWhole();
+            Appear(1);
         }
     }
 
+    /// <summary>Whether everything in this has been painted since it was opened.</summary>
+    private bool _whole = true;
+
     /// <summary>
-    /// Makes this an ordinary window again, shadow and corners included, painted before the picture
-    /// in front of it goes.
+    /// Shows this behind the picture that rolled out, from 0 not at all to 1 fully: painted while
+    /// nobody can see it yet, so that it is complete from the first moment it shows.
     /// </summary>
-    private void ShowWhole()
+    internal void Appear(float share)
     {
-        if (!_seeThrough || !IsHandleCreated)
+        if (!_seeThrough || !IsHandleCreated || IsDisposed)
         {
             return;
         }
 
-        const uint InvalidateEraseAllNow = 0x0001 | 0x0004 | 0x0080 | 0x0100; // RDW_INVALIDATE|ERASE|ALLCHILDREN|UPDATENOW
+        if (!_whole)
+        {
+#if REVIEW
+            OpeningMarks.Mark("rolled out");
+#endif
+            const uint InvalidateEraseAllNow = 0x0001 | 0x0004 | 0x0080 | 0x0100; // RDW_INVALIDATE|ERASE|ALLCHILDREN|UPDATENOW
+            RedrawWindow(Handle, IntPtr.Zero, IntPtr.Zero, InvalidateEraseAllNow);
+            _whole = true;
+#if REVIEW
+            OpeningMarks.Mark("whole");
+#endif
+        }
 
-#if REVIEW
-        OpeningMarks.Mark("rolled out");
-#endif
-        SetOpacity(255);
-        _seeThrough = false;
-        UpdateStyles();
-        RedrawWindow(Handle, IntPtr.Zero, IntPtr.Zero, InvalidateEraseAllNow);
-#if REVIEW
-        OpeningMarks.Mark("whole");
-#endif
+        SetOpacity((byte)Math.Clamp((int)(share * 255), 1, 255));
     }
 
     private long _shownAt;
@@ -294,6 +302,9 @@ internal abstract class PopupForm : Form
         if (_seeThrough && IsHandleCreated)
         {
             SetLayeredWindowAttributes(Handle, 0, opacity, 2); // LWA_ALPHA
+#if REVIEW
+            WholeForReview = opacity == 255;
+#endif
         }
     }
 
@@ -557,8 +568,8 @@ internal abstract class PopupForm : Form
     }
 
 #if REVIEW
-    /// <summary>Surface tool only: whether the opening is over and this is an ordinary window.</summary>
-    internal bool WholeForReview => !_seeThrough;
+    /// <summary>Surface tool only: whether the opening is over and this can be seen in full.</summary>
+    internal bool WholeForReview { get; private set; } = true;
 
     [DllImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]

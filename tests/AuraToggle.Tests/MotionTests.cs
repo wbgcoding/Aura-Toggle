@@ -62,7 +62,11 @@ public class MotionTests
 
                 Assert.True(popup.Visible);
                 Assert.Equal(size, popup.Size);
-                Assert.False(GetLayeredWindowAttributes(popup.Handle, out _, out _, out _), "still a see-through window");
+
+                // One that rolled out stays a window that could be see-through, but shows in full.
+                bool layered = GetLayeredWindowAttributes(popup.Handle, out _, out byte alpha, out _);
+                Assert.Equal(moving, layered);
+                Assert.True(!layered || alpha == 255, $"shows at {alpha} of 255");
                 popup.Close();
             }
             finally

@@ -33,6 +33,9 @@ internal static class Motion
     /// <summary>The same rolling back in.</summary>
     public const int UnrollClose = 220;
 
+    /// <summary>The picture of a popup giving way to the popup itself, once it has rolled out.</summary>
+    public const int HandOver = 160;
+
     /// <summary>A field refusing what was typed.</summary>
     public const int Refuse = 280;
 
@@ -75,6 +78,12 @@ internal static class Motion
     }
 
     private const uint GetClientAreaAnimation = 0x1042; // SPI_GETCLIENTAREAANIMATION
+
+    /// <summary>Whether Windows gives popups a shadow: its setting "Show shadows under windows". A
+    /// picture of one must not have a shadow the popup itself is without.</summary>
+    public static bool Shadows => !SystemParametersInfoW(GetDropShadow, 0, out int on, 0) || on != 0;
+
+    private const uint GetDropShadow = 0x1024;
 
     [DllImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]

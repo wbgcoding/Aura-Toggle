@@ -16,6 +16,10 @@ internal static class OpeningMarks
 
     public static bool Recording { get; set; }
 
+    /// <summary>How long every stage of the hand-over from the moving picture to the popup itself
+    /// stands still, in milliseconds, so that a recording shows each of them.</summary>
+    public static int HoldStages { get; set; }
+
     public static void Start()
     {
         Reached.Clear();
@@ -27,6 +31,11 @@ internal static class OpeningMarks
         if (Recording)
         {
             Reached.Add((name, Stopwatch.GetTimestamp()));
+        }
+
+        if (HoldStages > 0 && name is ("rolled out" or "whole" or "alone"))
+        {
+            System.Threading.Thread.Sleep(HoldStages);
         }
     }
 
