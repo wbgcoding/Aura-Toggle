@@ -180,10 +180,10 @@
     <value>关闭</value>
   </data>
   <data name="SettingCloseAfterStart" xml:space="preserve">
-    <value>应用后关闭程序</value>
+    <value>应用后关闭 Aura Toggle</value>
   </data>
   <data name="SettingCloseAfterStartHotkeyNote" xml:space="preserve">
-    <value>热键仅在程序运行时有效。</value>
+    <value>热键仅在 Aura Toggle 运行时有效。</value>
   </data>
   <data name="TrayOpen" xml:space="preserve">
     <value>打开</value>

@@ -126,7 +126,7 @@
     <value>Nessun controller Aura trovato (USB VID 0B05). Aura Toggle funziona solo su schede madri ASUS con illuminazione Aura USB.</value>
   </data>
   <data name="ErrorControllerBusy" xml:space="preserve">
-    <value>Il controller Aura è in uso da un altro programma (Armoury Crate, OpenRGB, SignalRGB). Chiudilo e riprova.</value>
+    <value>Il controller Aura è utilizzato da un altro programma (Armoury Crate, OpenRGB, SignalRGB). Chiudilo e riprova.</value>
   </data>
   <data name="ErrorControllerOpen" xml:space="preserve">
     <value>Impossibile aprire il controller Aura (errore di Windows {0}).</value>
