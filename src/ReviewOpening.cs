@@ -41,6 +41,9 @@ internal static class OpeningMarks
         }
     }
 
+    /// <summary>Milliseconds since the click.</summary>
+    public static double SinceClick => Stopwatch.GetElapsedTime(Reached[0].At).TotalMilliseconds;
+
     public static List<(string Name, double At)> Taken() =>
         Reached.Select(mark => (mark.Name, Stopwatch.GetElapsedTime(Reached[0].At, mark.At).TotalMilliseconds)).ToList();
 }
@@ -172,12 +175,32 @@ internal static partial class Program
                 ("rename", form.OpenRenameForReview),
             };
 
+            // The gear turns beside the panel: started before the panel is ready, it stands still on the way.
+            var turns = new List<double>();
+            Glide.SteppedForReview = (glide, control) =>
+            {
+                if (control is GlyphButton && glide.Name == "turn")
+                {
+                    turns.Add(OpeningMarks.SinceClick);
+                }
+            };
+
+            void ExpectTurn(string name)
+            {
+                double pause = turns.Zip(turns.Skip(1), (a, b) => b - a).DefaultIfEmpty(9999).Max();
+                bool ok = turns.Count >= 5 && pause <= (WindowCalls.Counting ? LongestPauseBusyMs : LongestPauseMs);
+                failures += ok ? 0 : 1;
+                lines.Add($"{(ok ? "PASS" : "FAIL")} {name}: gear turns from {turns.FirstOrDefault():0} to {turns.LastOrDefault():0} ms, "
+                    + $"{turns.Count} steps, longest pause {pause:0} ms: {string.Join(" ", turns.Select(at => $"{at:0}"))}");
+            }
+
             foreach ((string name, Action open) in popups)
             {
                 for (int round = 0; round < 3; round++)
                 {
                     form.Activate();
                     OpeningMarks.Start();
+                    turns.Clear();
                     open();
                     OpeningMarks.Mark("call returned");
                     await Task.Delay(round == 0 ? 1200 : 700);
@@ -197,8 +220,19 @@ internal static partial class Program
                         lines.AddRange(WindowCalls.Moved.Select(moved => "    " + moved));
                     }
 
+                    if (name == "settings")
+                    {
+                        ExpectTurn($"{name} opening");
+                    }
+
+                    OpeningMarks.Start();
+                    turns.Clear();
                     Application.OpenForms.OfType<PopupForm>().FirstOrDefault(popup => popup.Visible)?.Close();
                     await Task.Delay(500);
+                    if (name == "settings")
+                    {
+                        ExpectTurn($"{name} closing");
+                    }
                 }
             }
 

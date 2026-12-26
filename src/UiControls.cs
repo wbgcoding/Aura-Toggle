@@ -176,34 +176,12 @@ internal sealed class GlyphButton : FlatControl
     /// <summary>How far the gear is turned, in degrees.</summary>
     private readonly Glide _turn;
 
-    private bool _turned;
-
     /// <summary>Two teeth on while the panel behind the gear is open, where it looks the same as at
     /// rest.</summary>
     [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     public bool Turned
     {
-        set
-        {
-            _turned = value;
-            _turn.To(value ? 90 : 0, Motion.Gear);
-        }
-    }
-
-    /// <summary>It gives a little under the finger and turns the rest of the way on release.</summary>
-    protected override void OnMouseDown(MouseEventArgs e)
-    {
-        base.OnMouseDown(e);
-        if (Pressed && !_turned)
-        {
-            _turn.To(16, Motion.Highlight);
-        }
-    }
-
-    protected override void OnMouseUp(MouseEventArgs e)
-    {
-        base.OnMouseUp(e);
-        _turn.To(_turned ? 90 : 0, Motion.Gear);
+        set => _turn.To(value ? 90 : 0, Motion.Gear);
     }
 
     protected override void Dispose(bool disposing)

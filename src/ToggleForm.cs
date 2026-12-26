@@ -1057,7 +1057,6 @@ internal sealed partial class ToggleForm : Form
         var anchor = new Point(
             this.RectangleToScreen(this.ClientRectangle).Right - this.Scaled(SettingsEdgeGap),
             _gear.PointToScreen(new Point(0, _gear.Height + this.Scaled(6))).Y);
-        _gear.Turned = true;
         popup.Open(anchor, this, _gear);
     }
 

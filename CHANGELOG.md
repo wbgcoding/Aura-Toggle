@@ -16,7 +16,7 @@ All notable changes to this project are documented here. The format follows
 - Lists, the settings panel and the other small windows roll out of their control and back into it
 - Switching on lets the light spread across the big button from the middle, switching off draws it back
 - The colour chips and the brightness slider are uncovered and covered again by the lower edge of the window, which glides
-- The gear turns a little under the press and on to a quarter turn while the settings are open
+- The gear turns a quarter turn while the settings are open
 - The effects on the big button run at the refresh rate of the screen up to 120 Hz and take about an eighth of the processor time
 
 ### Fixed

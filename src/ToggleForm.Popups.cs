@@ -121,6 +121,7 @@ internal sealed partial class ToggleForm
         _builtSettings = popup;
         popup.Changed += OnSettingsChanged;
         popup.Reset += (_, _) => ResetToDefaults();
+        popup.Arriving += (_, _) => _gear.Turned = true;
         popup.Departed += (_, _) =>
         {
             _settingsPopup = null;

@@ -82,6 +82,12 @@ internal abstract class PopupForm : Form
     /// <summary>Raised once this is gone from the screen, closed for good or put away.</summary>
     public event EventHandler? Departed;
 
+    /// <summary>
+    /// Raised as this starts to be seen: with its first moving picture, or as it is shown when it does
+    /// not move. Getting there holds the program up, so whatever moves along starts here.
+    /// </summary>
+    public event EventHandler? Arriving;
+
     /// <summary>Whether the user has this open right now. One put away still exists.</summary>
     public bool IsOpen => !IsDisposed && Visible && !_leaving;
 
@@ -147,7 +153,8 @@ internal abstract class PopupForm : Form
 
     protected override void SetVisibleCore(bool value)
     {
-        bool rollsOut = value && !_shownBefore && !IsDisposed;
+        bool arrives = value && !_shownBefore && !IsDisposed;
+        bool rollsOut = arrives;
         if (rollsOut)
         {
             _shownBefore = true;
@@ -195,6 +202,10 @@ internal abstract class PopupForm : Form
             _rollOutDue = true;
             BeginInvoke(RollOut);
         }
+        else if (arrives && !rollsOut)
+        {
+            Arriving?.Invoke(this, EventArgs.Empty);
+        }
     }
 
     /// <summary>
@@ -236,6 +247,11 @@ internal abstract class PopupForm : Form
         if (_opening == null)
         {
             Appear(1);
+        }
+
+        if (IsOpen)
+        {
+            Arriving?.Invoke(this, EventArgs.Empty);
         }
     }
 

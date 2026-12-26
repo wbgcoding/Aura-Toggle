@@ -21,8 +21,9 @@ internal static class Motion
     /// <summary>Its light spreading out from the middle or drawing back to it.</summary>
     public const int Light = 420;
 
-    /// <summary>The settings gear turning.</summary>
-    public const int Gear = 420;
+    /// <summary>The settings gear turning. Done just before <see cref="UnrollOpen"/> is: the panel
+    /// then paints everything in it at once, and a gear still turning would stand still for that.</summary>
+    public const int Gear = 220;
 
     /// <summary>The colour chips and the brightness row sliding in and out under the button.</summary>
     public const int Rows = 240;
