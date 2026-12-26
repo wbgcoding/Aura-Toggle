@@ -18,7 +18,7 @@
 
 | | Aura Toggle | Armoury Crate | OpenRGB / SignalRGB |
 |---|---|---|---|
-| Size | ~700 KB | Hundreds of MB | Tens of MB and up |
+| Size | ~800 KB | Hundreds of MB | Tens of MB and up |
 | Background service | None | Always running | Usually running |
 | Device range | ASUS Aura mainboard lighting only | ASUS ecosystem | Many vendors, many device types |
 | Effects | 9 built-in, plus your own presets | ASUS's own effect set | Large effect libraries, often per-LED |
@@ -103,7 +103,7 @@ attached there, along with `SHA256SUMS.txt` to check them against.
 
 | | Size | Needs |
 |---|---|---|
-| **Portable** `AuraToggle.exe` | ~700 KB | [.NET 10 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/10.0) |
+| **Portable** `AuraToggle.exe` | ~800 KB | [.NET 10 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/10.0) |
 | **Installer** `AuraToggle-Setup-<version>.exe` | ~2.4 MB | Nothing, it fetches the runtime if you lack it |
 
 Portable: download, double-click, done. Installer: for everyone or just for you, optional
@@ -146,7 +146,7 @@ never opens with a language question in front of the wizard. `/LANG=` overrides 
 
 1. **Big switch**: shows the state and switches it the moment you click; if the controller
    cannot be reached, it flips back. While the lighting is on, it animates whatever effect is
-   running, brightness included, at about 60 frames a second in step with the screen. The
+   running, brightness included, in step with the screen, at up to about 120 frames a second. The
    animation stops while nothing of the switch can be seen (hidden behind ordinary windows,
    minimised, on another virtual desktop, PC locked) and picks up where it left off.
 2. **Drop down**: pick a built-in effect or a saved preset; it applies immediately. Hover
