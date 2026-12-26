@@ -201,6 +201,53 @@ public class PopupReuseTests
         Assert.Equal(0, changes);
     });
 
+    /// <summary>Every move of a row is a call to Windows that takes milliseconds on a busy desktop:
+    /// a panel whose rows went there and back on each opening took a second to appear.</summary>
+    [Fact]
+    public void Opening_the_settings_again_moves_no_row() => OnSta(() =>
+    {
+        using Form host = Host();
+        host.Show();
+        AuraSettings settings = AuraSettings.Load() with { HotkeyEnabled = true };
+        using var panel = new SettingsPopup(settings) { Kept = true };
+        panel.Open(new Point(-3600, -4000), host);
+        panel.Close();
+        int moves = 0;
+        foreach (Control row in All(panel).Where(control => control.Parent is Layout))
+        {
+            row.LocationChanged += (_, _) => moves++;
+        }
+
+        panel.Refill(settings);
+        panel.Open(new Point(-3600, -4000), host);
+        Assert.True(panel.IsOpen);
+        Assert.Equal(0, moves);
+    });
+
+    [Fact]
+    public void A_row_switched_on_while_the_settings_are_away_is_there_next_time() => OnSta(() =>
+    {
+        using Form host = Host();
+        host.Show();
+        AuraSettings settings = AuraSettings.Load() with { HotkeyEnabled = false };
+        using var panel = new SettingsPopup(settings) { Kept = true };
+        panel.Open(new Point(-3600, -4000), host);
+        int without = panel.Height;
+        int shown = All(panel).Count(control => control.Visible);
+        panel.Close();
+
+        panel.Refill(settings with { HotkeyEnabled = true });
+        panel.Open(new Point(-3600, -4000), host);
+        Assert.Equal(shown + 1, All(panel).Count(control => control.Visible));
+        Assert.True(panel.Height > without);
+        panel.Close();
+
+        panel.Refill(settings);
+        panel.Open(new Point(-3600, -4000), host);
+        Assert.Equal(shown, All(panel).Count(control => control.Visible));
+        Assert.Equal(without, panel.Height);
+    });
+
     private static string NameIn(Control outer) => All(outer).OfType<TextField>().Single().Text;
 
     private static System.Collections.Generic.IEnumerable<Control> All(Control outer) =>

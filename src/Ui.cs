@@ -17,6 +17,32 @@ internal sealed class Layout : TableLayoutPanel
     }
 }
 
+internal static class ControlVisibility
+{
+    /// <summary>
+    /// Shows or hides a control inside a panel, and does nothing when it already is that way.
+    /// <see cref="Control.Visible"/> reads false for everything in a panel that is not on screen, so
+    /// setting it there passes a call to Windows each time, and on a desktop with many programs
+    /// open each one costs milliseconds.
+    /// </summary>
+    public static void SetShown(this Control control, bool shown)
+    {
+        const int Style = -16;
+        const int Shown = 0x10000000; // WS_VISIBLE
+        if (!control.IsHandleCreated || ((GetWindowLong(control.Handle, Style) & Shown) != 0) != shown)
+        {
+            control.Visible = shown;
+
+            // Inside a panel that is not on screen WinForms takes a hidden row for one that was
+            // hidden all along and leaves the panel measured with it.
+            control.Parent?.PerformLayout(control, nameof(Control.Visible));
+        }
+    }
+
+    [DllImport("user32.dll")]
+    private static extern int GetWindowLong(IntPtr window, int index);
+}
+
 /// <summary>Base for the flat, rounded controls in this window.</summary>
 internal abstract class FlatControl : Control
 {

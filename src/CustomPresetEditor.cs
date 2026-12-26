@@ -295,9 +295,9 @@ internal sealed class CustomPresetEditor : PopupForm
         {
             _heading.Text = preset == null ? Strings.CustomPresetNew : Strings.CustomPresetEdit;
             _name.Text = preset?.Name ?? "";
-            _transferHint.Visible = false;
+            _transferHint.SetShown(false);
             _transferHint.Text = string.Empty;
-            _delete.Visible = preset != null;
+            _delete.SetShown(preset != null);
 
             NameRows();
             Dictionary<string, ChannelLighting> remembered = AuraChannelStates.All();
@@ -471,8 +471,11 @@ internal sealed class CustomPresetEditor : PopupForm
         {
             // Wraps rather than clips: a channel can be renamed to anything up to 30 characters,
             // and in this weight that outgrows the panel well before the limit.
-            caption.MaximumSize = new Size(this.Scaled(ContentWidth - 4), 0);
-            caption.Margin = new Padding(this.Scaled(2), this.Scaled(10), 0, this.Scaled(6));
+            // Exactly as wide as its cell: with a narrower limit every layout asks for the full
+            // width again, and each time Windows is told to move a label that stays where it is.
+            int side = this.Scaled(2);
+            caption.MaximumSize = new Size(this.Scaled(ContentWidth) - (side * 2), 0);
+            caption.Margin = new Padding(side, this.Scaled(10), side, this.Scaled(6));
         });
         AddRootRow(caption);
 
@@ -662,8 +665,8 @@ internal sealed class CustomPresetEditor : PopupForm
         AuraPreset? preset = row.Effect.Selected == null ? null : AuraPresets.Find(row.Effect.Selected.Key);
         bool usesColour = preset?.UsesColour ?? false;
 
-        row.Colours.Visible = usesColour;
-        row.BrightnessRow.Visible = usesColour;
+        row.Colours.SetShown(usesColour);
+        row.BrightnessRow.SetShown(usesColour);
     }
 
     private static void ShowBrightnessValue(ChannelRow row) => row.BrightnessValue.Text =

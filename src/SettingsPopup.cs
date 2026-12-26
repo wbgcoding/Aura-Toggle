@@ -204,8 +204,8 @@ internal sealed class SettingsPopup : PopupForm
             _startAction.ShowSelection(settings.StartAction);
             _language.ShowSelection(settings.Language);
 
-            _hotkeyRecord.Visible = settings.HotkeyEnabled;
-            _hotkeyHint.Visible = false;
+            _hotkeyRecord.SetShown(settings.HotkeyEnabled);
+            _hotkeyHint.SetShown(false);
             UpdateStartActionVisibility();
         }
         finally
@@ -268,13 +268,13 @@ internal sealed class SettingsPopup : PopupForm
     /// </summary>
     private void UpdateStartActionVisibility()
     {
-        _startActionLabel.Visible = _autoStart.Checked;
-        _startAction.Visible = _autoStart.Checked;
+        _startActionLabel.SetShown(_autoStart.Checked);
+        _startAction.SetShown(_autoStart.Checked);
 
         bool closeApplies = _autoStart.Checked &&
             (_startAction.Selected?.Key ?? AuraSettings.StartActionNone) != AuraSettings.StartActionNone;
-        _closeAfterStartLabel.Visible = closeApplies;
-        _closeAfterStart.Visible = closeApplies;
+        _closeAfterStartLabel.SetShown(closeApplies);
+        _closeAfterStart.SetShown(closeApplies);
 
         // A copy that closes after setting the lighting is not around to receive the hotkey. Said
         // on the switch that causes it, and only while there is a hotkey to lose.
@@ -338,13 +338,12 @@ internal sealed class SettingsPopup : PopupForm
     /// <summary>Names the group of rows below it.</summary>
     private void AddHeading(int row, Func<string> text)
     {
-        Label heading = AddNote(row, text);
+        Label heading = AddNote(row, text, above: row == 0 ? 0 : 12, below: 4, indent: 0);
         heading.Font = Theme.Subheading;
         heading.ForeColor = Theme.Text;
-        _metrics.Add(() => heading.Margin = new Padding(0, this.Scaled(row == 0 ? 0 : 12), 0, this.Scaled(4)));
     }
 
-    private Label AddNote(int row, Func<string> text)
+    private Label AddNote(int row, Func<string> text, int above = 6, int below = 0, int indent = 2)
     {
         var label = new Label
         {
@@ -356,7 +355,9 @@ internal sealed class SettingsPopup : PopupForm
 
         _metrics.Add(() =>
         {
-            label.Margin = new Padding(this.Scaled(2), this.Scaled(6), 0, 0);
+            // Set once with its final value: a second metric on top would move every row below
+            // there and back each time the panel opens.
+            label.Margin = new Padding(this.Scaled(indent), this.Scaled(above), 0, this.Scaled(below));
             label.MaximumSize = new Size(this.Scaled(300), 0);
         });
         _relocalise.Add(() => label.Text = text());
@@ -727,7 +728,16 @@ internal sealed class SettingsPopup : PopupForm
             CreateHandle();
         }
 
-        _metrics.Reapply();
+        _layout.SuspendLayout();
+        try
+        {
+            _metrics.Reapply();
+        }
+        finally
+        {
+            _layout.ResumeLayout(true);
+        }
+
         FitToContent();
         Show(owner);
         Activate();
