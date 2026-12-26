@@ -669,7 +669,7 @@ internal static partial class Program
 
         if (surface == "opening")
         {
-            return ReviewOpening();
+            return ReviewOpening(args.Length >= 3 ? Normalise(args[2]) : "");
         }
 
         if (surface == "clicks")

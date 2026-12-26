@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 
@@ -23,6 +24,7 @@ internal static class OpeningMarks
     public static void Start()
     {
         Reached.Clear();
+        WindowCalls.Clear();
         Mark("click");
     }
 
@@ -30,7 +32,7 @@ internal static class OpeningMarks
     {
         if (Recording)
         {
-            Reached.Add((name, Stopwatch.GetTimestamp()));
+            Reached.Add((name == "frame" || !WindowCalls.Counting ? name : $"{name} [{WindowCalls.Moves} moves]", Stopwatch.GetTimestamp()));
         }
 
         if (HoldStages > 0 && name is ("rolled out" or "whole" or "alone"))
@@ -43,6 +45,84 @@ internal static class OpeningMarks
         Reached.Select(mark => (mark.Name, Stopwatch.GetElapsedTime(Reached[0].At, mark.At).TotalMilliseconds)).ToList();
 }
 
+/// <summary>
+/// Surface tool only: makes every window that is created, moved or resized take as long as on a
+/// desktop with many programs open, and counts them. The test VM does each in microseconds, so a
+/// panel that rearranges itself on opening looks instant there and takes a second in real use.
+/// </summary>
+internal static class WindowCalls
+{
+    /// <summary>Measured on such a desktop: 3 to 5 ms for each move, 4 to 9 ms for each window made.</summary>
+    private const double MoveMs = 4, CreateMs = 6;
+
+    private static HookProc? _hook;
+
+    public static bool Counting => _hook != null;
+
+    public static int Moves { get; private set; }
+
+    /// <summary>What was moved since the click, in order.</summary>
+    public static List<string> Moved { get; } = new();
+
+    public static void Clear()
+    {
+        Moves = 0;
+        Moved.Clear();
+    }
+
+    public static void SlowDown()
+    {
+        _hook = OnMessage;
+        SetWindowsHookEx(4, _hook, IntPtr.Zero, GetCurrentThreadId()); // WH_CALLWNDPROC
+    }
+
+    private static IntPtr OnMessage(int code, IntPtr wParam, IntPtr lParam)
+    {
+        if (code >= 0)
+        {
+            int message = Marshal.ReadInt32(lParam, IntPtr.Size * 2);
+            if (message is 0x0046 or 0x0001) // WM_WINDOWPOSCHANGING, WM_CREATE
+            {
+                Moves++;
+                IntPtr window = Marshal.ReadIntPtr(lParam, IntPtr.Size * 3);
+                Moved.Add($"{(message == 1 ? "create " : "")}{Control.FromHandle(window)?.GetType().Name ?? "?"} \"{Control.FromHandle(window)?.Text}\" {(message == 1 ? "" : Place(Marshal.ReadIntPtr(lParam)))} {Caller()}");
+                long start = Stopwatch.GetTimestamp();
+                while (Stopwatch.GetElapsedTime(start).TotalMilliseconds < (message == 1 ? CreateMs : MoveMs))
+                {
+                }
+            }
+        }
+
+        return CallNextHookEx(IntPtr.Zero, code, wParam, lParam);
+    }
+
+    /// <summary>Where a window is asked to go, from the WINDOWPOS sent along.</summary>
+    private static string Place(IntPtr position)
+    {
+        int At(int index) => Marshal.ReadInt32(position, (IntPtr.Size * 2) + (index * 4));
+        return $"{At(0)},{At(1)} {At(2)}x{At(3)} flags {At(4):X}";
+    }
+
+    /// <summary>The innermost functions of this program that led to the call.</summary>
+    private static string Caller() => string.Join(" < ", new StackTrace().GetFrames()
+        .Select(frame => frame.GetMethod())
+        .Where(method => method?.DeclaringType?.Namespace == nameof(AuraToggle) && method.DeclaringType != typeof(WindowCalls)
+            && method.Name is not "WndProc")
+        .Take(4)
+        .Select(method => method!.Name));
+
+    private delegate IntPtr HookProc(int code, IntPtr wParam, IntPtr lParam);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr SetWindowsHookEx(int kind, HookProc proc, IntPtr module, uint thread);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr CallNextHookEx(IntPtr hook, int code, IntPtr wParam, IntPtr lParam);
+
+    [DllImport("kernel32.dll")]
+    private static extern uint GetCurrentThreadId();
+}
+
 internal static partial class Program
 {
     /// <summary>The longest a popup may take from the click to its first moving picture, once warm and the first time.</summary>
@@ -51,12 +131,16 @@ internal static partial class Program
     /// <summary>The longest pause between two pictures of a movement.</summary>
     private const double LongestPauseMs = 40;
 
+    /// <summary>The same two where every window call is slow.</summary>
+    private const double FirstPictureBusyMs = 160, LongestPauseBusyMs = 65;
+
     /// <summary>
     /// "opening": how long every popup takes from the click until it starts to move, how evenly it
     /// moves and what it costs, the first time and again, with the big button animating behind it.
+    /// "opening busy" does it with every window call as slow as on a full desktop, see <see cref="WindowCalls"/>.
     /// Reports to <c>%TEMP%\aura-opening.txt</c>.
     /// </summary>
-    private static int ReviewOpening()
+    private static int ReviewOpening(string what)
     {
         ApplicationConfiguration.Initialize();
         ToggleForm.ReviewDevices = ReviewControllers();
@@ -74,6 +158,10 @@ internal static partial class Program
             form.ToggleForReview.Show(true, 5, System.Drawing.Color.Red);
             await Task.Delay(300);
             OpeningMarks.Recording = true;
+            if (what == "busy")
+            {
+                WindowCalls.SlowDown();
+            }
 
             var popups = new (string Name, Action Open)[]
             {
@@ -97,11 +185,17 @@ internal static partial class Program
                     double[] frames = marks.Where(mark => mark.Name == "frame").Select(mark => mark.At).ToArray();
                     double first = frames.Length > 0 ? frames[0] : 9999;
                     double pause = frames.Zip(frames.Skip(1), (a, b) => b - a).DefaultIfEmpty(9999).Max();
-                    bool ok = first <= (round == 0 ? FirstPictureColdMs : FirstPictureMs) && pause <= LongestPauseMs;
+                    bool ok = WindowCalls.Counting
+                        ? first <= FirstPictureBusyMs && pause <= LongestPauseBusyMs
+                        : first <= (round == 0 ? FirstPictureColdMs : FirstPictureMs) && pause <= LongestPauseMs;
                     failures += ok ? 0 : 1;
                     lines.Add($"{(ok ? "PASS" : "FAIL")} {name} {(round == 0 ? "first time" : "again")}: moves after {first:0} ms, "
                         + $"{frames.Length} pictures, longest pause {pause:0} ms; "
                         + string.Join(", ", marks.Where(mark => mark.Name != "frame").Select(mark => $"{mark.Name} {mark.At:0}")));
+                    if (WindowCalls.Counting)
+                    {
+                        lines.AddRange(WindowCalls.Moved.Select(moved => "    " + moved));
+                    }
 
                     Application.OpenForms.OfType<PopupForm>().FirstOrDefault(popup => popup.Visible)?.Close();
                     await Task.Delay(500);
