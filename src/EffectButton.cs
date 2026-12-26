@@ -333,24 +333,25 @@ internal sealed class EffectButton : FlatControl
         var bounds = new Rectangle(0, 0, Width, Height);
         GraphicsPath path = Outline(bounds);
 
+        Color fill = !Enabled
+            ? Theme.NeutralSoft
+            : Theme.Blend(Theme.Neutral, Theme.Knob, 0.12 * HoverAmount);
+
+        fill = Pressed ? Theme.Scale(fill, 0.9) : fill;
+
+        // Blended rather than washed over: a second fill of the same path would blend into
+        // its anti-aliased edge again and leave a dark rim.
+        fill = _busy ? Theme.Blend(fill, BackColor, 110 / 255.0) : fill;
+
         float light = Enabled ? _light.Value : 0;
-        if (light < 1)
-        {
-            Color fill = !Enabled
-                ? Theme.NeutralSoft
-                : Theme.Blend(Theme.Neutral, Theme.Knob, 0.12 * HoverAmount);
-
-            fill = Pressed ? Theme.Scale(fill, 0.9) : fill;
-
-            // Blended rather than washed over: a second fill of the same path would blend into
-            // its anti-aliased edge again and leave a dark rim.
-            _fillBrush.Color = _busy ? Theme.Blend(fill, BackColor, 110 / 255.0) : fill;
-            g.FillPath(_fillBrush, path);
-        }
-
         if (light > 0)
         {
-            _surface.Paint(g, path, bounds, WashedRow(), light);
+            _surface.Paint(g, path, bounds, WashedRow(), light, fill);
+        }
+        else
+        {
+            _fillBrush.Color = fill;
+            g.FillPath(_fillBrush, path);
         }
     }
 
@@ -368,7 +369,7 @@ internal sealed class EffectButton : FlatControl
             int part = (int)(_fade.Value * 256);
             for (int x = 0; x < _row.Length; x++)
             {
-                _row[x] = Mixed(_rowBefore[x], _row[x], part);
+                _row[x] = EffectSurface.Mixed(_rowBefore[x], _row[x], part);
             }
         }
 
@@ -385,23 +386,14 @@ internal sealed class EffectButton : FlatControl
         int back = BackColor.ToArgb();
         for (int x = 0; x < row.Length; x++)
         {
-            row[x] = Mixed(row[x], black, wash);
+            row[x] = EffectSurface.Mixed(row[x], black, wash);
             if (_busy)
             {
-                row[x] = Mixed(row[x], back, 110);
+                row[x] = EffectSurface.Mixed(row[x], back, 110);
             }
         }
 
         return row;
-    }
-
-    /// <summary>Two opaque pixels mixed, <paramref name="part"/> of 256 being the second.</summary>
-    private static int Mixed(int first, int second, int part)
-    {
-        int keep = 256 - part;
-        int redBlue = ((((first & 0xFF00FF) * keep) + ((second & 0xFF00FF) * part)) >> 8) & 0xFF00FF;
-        int green = ((((first & 0xFF00) * keep) + ((second & 0xFF00) * part)) >> 8) & 0xFF00;
-        return unchecked((int)0xFF000000) | redBlue | green;
     }
 
     private static void DrawFaded(Graphics g, Bitmap picture, int x, int y, float opacity)

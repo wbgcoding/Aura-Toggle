@@ -68,6 +68,38 @@ public class EffectRowTests
     }
 
     [Fact]
+    public void TheEdgeKeepsItsSmoothingWhileTheLightSpreads()
+    {
+        // With the light on its way but both colours the same, nothing may tell the button from one
+        // at rest: a second fill underneath used to leave a rim along the rounded corners.
+        var bounds = new Rectangle(0, 0, 120, 60);
+        using var shape = Theme.RoundedRectangle(bounds, 16);
+        Color colour = Color.FromArgb(255, 220, 210, 200);
+        int[] row = Enumerable.Repeat(colour.ToArgb(), bounds.Width).ToArray();
+        int[] rest = Painted(1);
+        foreach (float light in new[] { 0.01f, 0.5f, 0.99f })
+        {
+            int furthest = rest.Zip(Painted(light), Distance).Max();
+            Assert.True(furthest <= 2, $"{furthest} off at {light}");
+        }
+
+        int[] Painted(float light)
+        {
+            using var surface = new EffectSurface();
+            using var picture = new Bitmap(bounds.Width, bounds.Height);
+            using (Graphics g = Graphics.FromImage(picture))
+            {
+                Theme.Prepare(g);
+                g.Clear(Color.Black);
+                surface.Paint(g, shape, bounds, row, light, colour);
+            }
+
+            return Enumerable.Range(0, bounds.Width * bounds.Height)
+                .Select(i => picture.GetPixel(i % bounds.Width, i / bounds.Width).ToArgb()).ToArray();
+        }
+    }
+
+    [Fact]
     public void ARowOfOnePixelOrNoneIsFilledWithoutFailing()
     {
         foreach (byte mode in new byte[] { 0, 1, 2, 3, 4, 5, 6, 7, 9, 11 })

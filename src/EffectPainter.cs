@@ -373,10 +373,12 @@ internal sealed class EffectSurface : IDisposable
     /// Fills <paramref name="shape"/> with one row of opaque pixels repeated from top to bottom.
     /// Worked out in memory and handed over in one copy.
     /// </summary>
-    /// <param name="light">Below 1 only a soft circle around the middle shows, 0 nothing at all.</param>
-    public void Paint(Graphics g, GraphicsPath shape, Rectangle bounds, ReadOnlySpan<int> row, float light)
+    /// <param name="light">Below 1 only a soft circle around the middle shows the row.</param>
+    /// <param name="unlit">What the rest of the shape shows then. Mixed in here and never filled
+    /// underneath: two fills on top of each other leave a rim along the anti-aliased edge.</param>
+    public void Paint(Graphics g, GraphicsPath shape, Rectangle bounds, ReadOnlySpan<int> row, float light, Color unlit)
     {
-        if (bounds.Width <= 0 || bounds.Height <= 0 || light <= 0)
+        if (bounds.Width <= 0 || bounds.Height <= 0)
         {
             return;
         }
@@ -397,16 +399,16 @@ internal sealed class EffectSurface : IDisposable
             row[..bounds.Width].CopyTo(_pixels.AsSpan(y * bounds.Width));
         }
 
+        if (light < 1)
+        {
+            LightFromTheMiddle(bounds.Size, light, unlit.ToArgb());
+        }
+
         KeepMask(shape, bounds);
         foreach ((int x, int y, byte cover) in _mask!)
         {
             ref int pixel = ref _pixels[(y * bounds.Width) + x];
             pixel = Covered(pixel, cover);
-        }
-
-        if (light < 1)
-        {
-            LightFromTheMiddle(bounds.Size, light);
         }
 
         BitmapData data = _buffer.LockBits(new Rectangle(Point.Empty, bounds.Size),
@@ -423,7 +425,7 @@ internal sealed class EffectSurface : IDisposable
         Draw(g, bounds);
     }
 
-    private void LightFromTheMiddle(Size size, float light)
+    private void LightFromTheMiddle(Size size, float light, int unlit)
     {
         float middleX = (size.Width - 1) / 2f;
         float middleY = (size.Height - 1) / 2f;
@@ -438,10 +440,19 @@ internal sealed class EffectSurface : IDisposable
                 float left = (radius - MathF.Sqrt(down + ((x - middleX) * (x - middleX)))) / soft;
                 if (left < 1)
                 {
-                    line[x] = left <= 0 ? 0 : Covered(line[x], (byte)(left * left * (3 - (2 * left)) * 255));
+                    line[x] = left <= 0 ? unlit : Mixed(unlit, line[x], (int)(left * left * (3 - (2 * left)) * 256));
                 }
             }
         }
+    }
+
+    /// <summary>Two opaque pixels mixed, <paramref name="part"/> of 256 being the second.</summary>
+    internal static int Mixed(int first, int second, int part)
+    {
+        int keep = 256 - part;
+        int redBlue = ((((first & 0xFF00FF) * keep) + ((second & 0xFF00FF) * part)) >> 8) & 0xFF00FF;
+        int green = ((((first & 0xFF00) * keep) + ((second & 0xFF00) * part)) >> 8) & 0xFF00;
+        return unchecked((int)0xFF000000) | redBlue | green;
     }
 
     /// <summary>A premultiplied pixel at part of its cover: all four channels scale alike.</summary>
