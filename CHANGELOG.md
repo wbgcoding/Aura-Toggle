@@ -4,7 +4,7 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [1.7.4] - unreleased
+## [1.8.0] - 2026-12-26
 
 ### Changed
 
@@ -18,7 +18,7 @@ All notable changes to this project are documented here. The format follows
 - The colour chips and the brightness slider are uncovered and covered again by the lower edge of the window, which glides
 - The gear turns a quarter turn while the settings are open
 - Less empty space between the title bar and the lists below it
-- The effects on the big button run at the refresh rate of the screen up to 120 Hz and take about an eighth of the processor time
+- The effects on the big button run in step with the screen at up to 120 frames a second and take about an eighth of the processor time
 
 ### Fixed
 
@@ -26,10 +26,15 @@ All notable changes to this project are documented here. The format follows
 - Replacing an install in another folder keeps a portable copy's autostart entry and its Task Manager state, also when that install came from setup 1.6.0 to 1.7.3
 - A portable build no longer leaves the checksum file of an earlier full build next to the new exe
 - Changing the brightness of the whole board no longer lights a channel that was switched off on its own while a preset is active
-- A shortcut of Shift and a letter, digit or Space is no longer accepted, since it would swallow ordinary typing in every program
+- A shortcut of Shift and a letter, digit or Space is no longer accepted, since it would swallow ordinary typing in every program; a saved one is switched off
 - Switches and buttons react to the left mouse button only, and screen readers can press them
 - The setup no longer takes a .NET runtime in the user's own profile for a usable one, which left an app that could not start
-- Uninstalling finds the settings of the original user also when their account name has accented letters
+- The setup finds a .NET runtime installed outside Program Files instead of offering to download it again
+- Uninstalling with another administrator's account finds the settings and the autostart entry of the signed-in user
+- Replacing a copy installed for one user no longer runs its uninstaller with administrator rights
+- A switch of one channel that fails no longer changes what is remembered for the other channels
+- Turning the mouse wheel over a brightness slider in the preset editor no longer scrolls the list as well
+- Importing a preset shows its colours on the colour chips of the editor at once
 - Changing a setting or an effect that shows or hides rows no longer flashes doubled labels and buttons in the settings panel and the preset editor
 - The knob of the brightness slider is no longer cut off at either end while it is highlighted
 - The window no longer greys out for a moment after changing the brightness, the colour, the effect or a preset
@@ -43,10 +48,9 @@ All notable changes to this project are documented here. The format follows
 - A list or the settings panel opens and closes with every click, however quickly they follow each other
 - The edge of a list looks the same over the big button as over the window
 - Closing the window into the notification area closes an open preset editor too and puts the lighting back
-- The tray icon and the hotkey stay when another program calls a Windows shutdown off
+- The notification area icon and the hotkey stay when another program calls a Windows shutdown off
 - An effect picked right after a colour is no longer undone by that colour while it is still being sent
 - The colour chips and the brightness slider change with the picked effect at once instead of after the controller has it
-- The big button shows effects with a fixed brightness at full light from the start, also after a dimmed colour
 
 ## [1.7.3] - 2026-11-25
 
@@ -503,6 +507,7 @@ Aura Sync devices, and plain 12 V RGB headers get no channel of their own, only 
 reports as its onboard zone is switched. The controller cannot report back which effect is
 running, so the tool remembers what it last set.
 
+[1.8.0]: https://github.com/wbgcoding/Aura-Toggle/compare/v1.7.3...v1.8.0
 [1.7.3]: https://github.com/wbgcoding/Aura-Toggle/compare/v1.7.2...v1.7.3
 [1.7.2]: https://github.com/wbgcoding/Aura-Toggle/compare/v1.7.1...v1.7.2
 [1.7.1]: https://github.com/wbgcoding/Aura-Toggle/compare/v1.7.0...v1.7.1
