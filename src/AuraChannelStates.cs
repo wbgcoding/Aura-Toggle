@@ -186,14 +186,18 @@ internal static class AuraChannelStates
                 // outdated file, otherwise the window would name an effect the board never runs.
                 byte mode = AuraPresets.ValidChannelMode(AuraFiles.StoredMode(property.Value, "mode"));
 
+                // Up to 1.7.3 a preset entry without light was recorded as mode "off" and on at
+                // once. It reads as switched off, with an effect to come back to.
+                bool dark = mode == AuraState.ModeOff;
+
                 states[key] = new ChannelLighting(
-                    mode,
+                    dark ? AuraState.ModeStatic : mode,
                     AuraFiles.JsonByte(property.Value, "red"),
                     AuraFiles.JsonByte(property.Value, "green"),
                     AuraFiles.JsonByte(property.Value, "blue"),
                     // Written before channels remembered their own power state: treat as on,
                     // which is what it meant back then.
-                    AuraFiles.JsonFlag(property.Value, "on", true),
+                    !dark && AuraFiles.JsonFlag(property.Value, "on", true),
                     // Missing means the channel follows the board-wide brightness, which is also
                     // what every record written before brightness went per channel means: left
                     // as zero rather than clamped into range, unlike a genuine stored value.

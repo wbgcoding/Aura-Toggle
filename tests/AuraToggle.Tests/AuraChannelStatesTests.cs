@@ -114,7 +114,7 @@ public sealed class AuraChannelStatesTests : PersistenceTest
     {
         ChannelLighting look = Assert.Single(Load("""{"dev|0":{}}""")).Value;
 
-        Assert.Equal(new ChannelLighting(AuraState.ModeOff, 0, 0, 0, On: true, Brightness: 0, Seen: 0), look);
+        Assert.Equal(new ChannelLighting(AuraState.ModeStatic, 0, 0, 0, On: false, Brightness: 0, Seen: 0), look);
     }
 
     [Theory]
@@ -208,12 +208,22 @@ public sealed class AuraChannelStatesTests : PersistenceTest
     }
 
     [Fact]
-    public void LoadKeepsEveryModeThisBuildKnowsAndOff()
+    public void LoadKeepsEveryModeThisBuildKnows()
     {
-        foreach (byte mode in AuraPresets.All.Select(p => p.Mode).Append(AuraState.ModeOff))
+        foreach (byte mode in AuraPresets.All.Select(p => p.Mode))
         {
             Assert.Equal(mode, Assert.Single(Load("{\"d|0\":{\"mode\":" + mode + "}}")).Value.Mode);
         }
+    }
+
+    [Fact]
+    public void LoadReadsModeOffAsASwitchedOffChannel()
+    {
+        // Up to 1.7.3 a preset entry without light was recorded as mode "off" and on at once.
+        ChannelLighting look = Assert.Single(
+            Load("{\"d|0\":{\"mode\":0,\"red\":9,\"on\":true,\"brightness\":40}}")).Value;
+
+        Assert.Equal(new ChannelLighting(AuraState.ModeStatic, 9, 0, 0, On: false, Brightness: 40, Seen: 0), look);
     }
 
     [Fact]
