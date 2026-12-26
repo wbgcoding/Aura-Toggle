@@ -98,6 +98,8 @@ internal sealed record AuraSettings(
         try
         {
             JsonElement root = document.RootElement;
+            int storedHotkey = AuraFiles.JsonNumber(root, "hotkey", Default.Hotkey);
+            int hotkey = ValidHotkey(storedHotkey);
 
             return new AuraSettings(
                 MinimiseOnClose: AuraFiles.JsonFlag(root, "minimiseOnClose", Default.MinimiseOnClose),
@@ -106,8 +108,11 @@ internal sealed record AuraSettings(
                 Animate: AuraFiles.JsonFlag(root, "animate", Default.Animate),
                 AlwaysOnTop: AuraFiles.JsonFlag(root, "alwaysOnTop", Default.AlwaysOnTop),
                 Language: AuraFiles.JsonText(root, "language", LanguageAuto),
-                HotkeyEnabled: AuraFiles.JsonFlag(root, "hotkeyEnabled", Default.HotkeyEnabled),
-                Hotkey: ValidHotkey(AuraFiles.JsonNumber(root, "hotkey", Default.Hotkey)),
+                // A combination that is no longer accepted (Shift and a letter up to 1.7.3) leaves
+                // the hotkey off: the default taking its place was never chosen by the user.
+                HotkeyEnabled: hotkey == storedHotkey &&
+                    AuraFiles.JsonFlag(root, "hotkeyEnabled", Default.HotkeyEnabled),
+                Hotkey: hotkey,
                 WindowX: AuraFiles.JsonNumberOrNull(root, "windowX"),
                 WindowY: AuraFiles.JsonNumberOrNull(root, "windowY"),
                 WindowWidth: AuraFiles.JsonNumberOrNull(root, "windowWidth"));
